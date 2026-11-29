@@ -1,0 +1,9 @@
+/build/
+.DS_Store
+
+/vendor/limine-12.11.2/limine-binary.tar.gz
+/vendor/limine-12.11.2/limine-binary/*
+!/vendor/limine-12.11.2/limine-binary/BOOTX64.EFI
+!/vendor/limine-12.11.2/limine-binary/LICENSE
+!/vendor/limine-12.11.2/limine-binary/3RDPARTY.md/build/
+!/vendor/limine-12.11.2/limine-binary/3RDPARTY.md
