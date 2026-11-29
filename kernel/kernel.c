@@ -1,4 +1,5 @@
 #include <limine.h>
+#include "keyboard.h"
 
 /* The linker places out requests between these markers so Limine can find 
  * them at boot. */
@@ -17,31 +18,6 @@ static volatile struct limine_framebuffer_request framebuffer_request = {
 	.revision = 0,
 	.response = 0,
 };
-
-/* Read one byte from an x86 I/O port */
-static uint8_t read_port_byte(uint16_t port){
-	uint8_t value;
-	__asm__ volatile ("inb %w1, %0" : "=a"(value) : "Nd"(port));
-	return value;
-}
-
-/* Poll status at 0x64 before reading data at 0x60. Bit 5 marks mouse data */
-static uint8_t read_keyboard_byte(void)
-{
-    for (;;) {
-        uint8_t status = read_port_byte(0x64);
-
-        if ((status & 0x01) == 0) {
-            __asm__ volatile ("pause");
-            continue;
-        }
-
-        uint8_t byte = read_port_byte(0x60);
-        if ((status & 0x20) == 0) {
-            return byte;
-        }
-    }
-}
 
 /* Draw a 5x7 bitmap at double size. Framebuffer pitch gives the byte
  * distance between rows */
@@ -142,6 +118,7 @@ static void draw_boot_mark(void)
 	        ['X'] = {0x11, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x11},
 	        ['Y'] = {0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04},
 	        ['Z'] = {0x1f, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1f},
+	        ['>'] = {0x00, 0x10, 0x08, 0x04, 0x08, 0x10, 0x00},
 	};
 	static const char invocation[]="Ora et Labora";
 
@@ -158,70 +135,37 @@ static void draw_boot_mark(void)
 		draw_glyph(fb, glyphs[ch], text_x + i * advance, 32, amber);
 	}
 
-	/* Map translated keyboard scan codes to uppercase letters,
-	 * space, and editing. */
-	static const unsigned char keymap[256] = {
-	        [0x10] = 'Q', [0x11] = 'W', [0x12] = 'E', [0x13] = 'R',
-	        [0x14] = 'T', [0x15] = 'Y', [0x16] = 'U', [0x17] = 'I',
-	        [0x18] = 'O', [0x19] = 'P',
-	
-	        [0x1e] = 'A', [0x1f] = 'S', [0x20] = 'D', [0x21] = 'F',
-	        [0x22] = 'G', [0x23] = 'H', [0x24] = 'J', [0x25] = 'K',
-	        [0x26] = 'L',
-	
-	        [0x2c] = 'Z', [0x2d] = 'X', [0x2e] = 'C', [0x2f] = 'V',
-	        [0x30] = 'B', [0x31] = 'N', [0x32] = 'M',
+	draw_glyph(fb, glyphs['>'], text_x, 56, amber);
 
-        	[0x39] = ' ', [0x0e] = '\b', [0x1c] = '\n',
-	};
-
-	const unsigned columns = (fb->width - text_x) / advance;
+	/*reserve one cell for the prompt and one for the space after it */
+	const unsigned input_x = text_x + 2 * advance;
+	const unsigned columns = (fb->width - input_x) / advance;
 	unsigned column = 0;
-	/* Track each key independently so presses can overlap and 
-	 * a held key prints only once. */
-	static uint8_t key_down[128];
-
-	for (;;) {
-		uint8_t byte = read_keyboard_byte();
-
-		/*Consume extended scan-code sequences before looking
-		 * up ordinary keys */
-		if (byte == 0xe0) {
-			(void)read_keyboard_byte();
-			continue;
-		}
-		if (byte == 0xe1) {
-            /* The Pause key sends five more bytes after this prefix. */
-            for (unsigned i = 0; i < 5; ++i) {
-                (void)read_keyboard_byte();
-            }
-            continue;
-        }
-
-        uint8_t code = byte & 0x7f;
-        unsigned char ch = keymap[code];
-        if (ch == 0) {
-            continue;
-        }
-
-        if (byte & 0x80) {
-            key_down[code] = 0;
-            continue;
-        }
-        if (key_down[code]) {
-            continue;
-        }
 	
-	        key_down[code] = 1;
+	char command[32]; //keep one byte free for the zero that marks
+	command[0] = '\0'; //the end of a C string. 
+	
+	for (;;) {
+		unsigned char ch = keyboard_read_char();
 
-        if (ch == '\n') { //finish line and return to halt loop
-            return;
+	/* Echo the stored line so we can check it before adding commands.*/
+        if (ch == '\n') {
+		if (fb->height >= 94) {
+			for (unsigned i = 0; command[i] != '\0'; ++i) {
+				unsigned char letter = (unsigned char)
+					command[i];
+				draw_glyph(fb, glyphs[letter],
+					input_x + i * advance, 80, amber);
+			}
+		}
+		return;
         }
 
         if (ch == '\b') { //move back one cell and erase its pixels
             if (column > 0) {
                 --column;
-                unsigned left = text_x + column * advance;
+		command[column] = '\0';
+                unsigned left = input_x + column * advance;
 
                 for (unsigned y = 0; y < 14; ++y) {
                     volatile uint32_t *row =
@@ -237,10 +181,13 @@ static void draw_boot_mark(void)
 
 	/* At the right edge, keep reading keys so Backspace and Enter 
 	 * still work. */
-        if (column < columns) {
-            draw_glyph(fb, glyphs[ch], text_x + column * advance, 56, amber);
-            ++column;
-        }
+	if (column < columns && column < sizeof(command) - 1){
+		command[column] = (char)ch;
+		draw_glyph(fb, glyphs[ch], input_x + column * advance,
+				56, amber);
+		++column;
+		command[column] = '\0';
+	}
     }
 	
 }
