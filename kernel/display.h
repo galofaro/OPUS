@@ -1,0 +1,18 @@
+#ifndef OPUS_DISPLAY_H
+#define OPUS_DISPLAY_H
+
+#include <stdint.h>
+
+/* Return 1 on success and 0 if no supported framebuffer is available. */
+int display_init(void);
+
+/* Return dimensions, or zero before successful initialization. */
+uint64_t display_width(void);
+uint64_t display_height(void);
+
+/* Call drawing functions after successful display initialization. */
+void display_draw_char(unsigned char ch, unsigned left, unsigned top);
+void display_draw_cross(unsigned left, unsigned top);
+void display_clear_cell(unsigned left, unsigned top);
+
+#endif
