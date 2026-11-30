@@ -65,7 +65,7 @@ static void draw_glyph(const struct limine_framebuffer *fb,
 {
 	volatile uint8_t *pixels = fb->address;
 
-	for (unsigned y=0; y < 14; ++y){
+	for (unsigned y=0; y < DISPLAY_CELL_HEIGHT; ++y){
 		volatile uint32_t * row =
 			(volatile uint32_t *)(pixels + (top + y) * fb->pitch);
 		for (unsigned x = 0; x < 10; ++x){
@@ -114,12 +114,12 @@ void display_clear_cell(unsigned left, unsigned top)
 	volatile uint8_t *pixels = fb->address;
 
 	/* clear both the glyph and the spacing pixels */
-	for (unsigned y = 0; y < 14; ++y)
+	for (unsigned y = 0; y < DISPLAY_CELL_HEIGHT; ++y)
 	{
 		volatile uint32_t *row = 
 			(volatile uint32_t *)(pixels + (top + y) * fb->pitch);
 
-		for(unsigned x = 0; x < 12; ++x)
+		for(unsigned x = 0; x < DISPLAY_CELL_WIDTH; ++x)
 		{
 			row[left + x] = 0;
 		}

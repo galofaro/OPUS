@@ -3,6 +3,12 @@
 
 #include <stdint.h>
 
+enum
+{
+	DISPLAY_CELL_WIDTH = 12,
+	DISPLAY_CELL_HEIGHT = 14
+};
+
 /* Return 1 on success and 0 if no supported framebuffer is available. */
 int display_init(void);
 
