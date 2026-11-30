@@ -32,3 +32,39 @@ inspect: $(KERNEL)
 	file "$(KERNEL)"
 	x86_64-elf-readelf -h -l -W "$(KERNEL)"
 	x86_64-elf-objdump -d "$(KERNEL)"
+
+# QEMU-only loader: reduce Limine's UEFI firmware reservation from 64 MiB to 8 MiB.
+STOCK_EFI = vendor/limine-12.11.2/limine-binary/BOOTX64.EFI
+STOCK_EFI_SHA256 = 510bc6703c61dd4b5b0d88c322888e5288feefa56ec88c7a1a13e5d6d841df17
+QEMU_64M_EFI_SHA256 = a77fac4c397b42377e8a2dba8178747e81ad821f15a0500f7ce84c4eb58177b4
+
+$(BUILD)/BOOTX64-64M.EFI: $(STOCK_EFI) Makefile | $(BUILD)
+	printf '%s  %s\n' "$(STOCK_EFI_SHA256)" "$<" | shasum -a 256 -c -
+	cp "$<" "$@.tmp"
+	printf '\010' | dd of="$@.tmp" bs=1 seek=$$((0x3588a)) conv=notrunc
+	printf '%s  %s\n' "$(QEMU_64M_EFI_SHA256)" "$@.tmp" | shasum -a 256 -c -
+	mv "$@.tmp" "$@"
+
+$(BUILD)/opus-64m.img: $(BUILD)/BOOTX64-64M.EFI $(KERNEL) limine.conf Makefile | $(BUILD)
+	mformat -C -F -T 131072 -h 16 -s 63 -c 1 -v OPUS -i "$@.tmp" ::
+	mmd -i "$@.tmp" ::/EFI
+	mmd -i "$@.tmp" ::/EFI/BOOT
+	mmd -i "$@.tmp" ::/boot
+	mcopy -i "$@.tmp" "$(BUILD)/BOOTX64-64M.EFI" ::/EFI/BOOT/BOOTX64.EFI
+	mcopy -i "$@.tmp" "$(KERNEL)" ::/boot/opus.elf
+	mcopy -i "$@.tmp" limine.conf ::/limine.conf
+	mv "$@.tmp" "$@"
+
+QEMU_FIRMWARE_DIR ?= $(shell brew --prefix qemu)/share/qemu
+
+.PHONY: run-64m
+run-64m: $(BUILD)/opus-64m.img
+	qemu-system-x86_64 \
+	    -machine q35 \
+	    -accel tcg \
+	    -m 64M \
+	    -nic none \
+	    -drive "if=pflash,format=raw,unit=0,readonly=on,file=$(QEMU_FIRMWARE_DIR)/edk2-x86_64-code.fd" \
+	    -drive "if=pflash,format=raw,unit=1,snapshot=on,file=$(QEMU_FIRMWARE_DIR)/edk2-i386-vars.fd" \
+	    -drive "format=raw,snapshot=on,file=$<" \
+	    -monitor stdio
