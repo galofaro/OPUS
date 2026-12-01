@@ -5,13 +5,31 @@
 enum
 {
 	PROMPT_Y = 56,
-	ECHO_Y = 80,
+	ROW_STEP = 24,
 	COMMAND_BUFFER_SIZE = 32
 };
 
-static void echo_command(const char command[], unsigned input_x)
+/*Return 1 when the entire input matches the expected command. */
+static int command_equals(const char input[], const char expected[])
 {
-	if (display_height() < ECHO_Y + DISPLAY_CELL_HEIGHT)
+    unsigned i = 0;
+
+    while (input[i] == expected[i])
+    {
+        if(input[i] == '\0')
+        {
+            return 1;
+        }
+        ++i;
+    }
+
+    return 0;
+}
+
+static void echo_command(const char command[], unsigned input_x, 
+                unsigned reply_y)
+{
+	if (display_height() < reply_y + DISPLAY_CELL_HEIGHT)
 	{
 		return;
 	}
@@ -19,12 +37,12 @@ static void echo_command(const char command[], unsigned input_x)
 	for (unsigned i = 0; command[i] != '\0'; ++i)
 	{
 		unsigned x = input_x + i * DISPLAY_CELL_WIDTH;
-		display_draw_char((unsigned char)command[i], x, ECHO_Y);
+		display_draw_char((unsigned char)command[i], x, reply_y);
 	}
 }
 
 static unsigned erase_last_char(char command[], unsigned column,
-		unsigned input_x)
+		unsigned input_x, unsigned prompt_y)
 {
 	if (column == 0)
 	{
@@ -33,13 +51,14 @@ static unsigned erase_last_char(char command[], unsigned column,
 
 	--column;
 	command[column] = '\0';
-	display_clear_cell(input_x + column * DISPLAY_CELL_WIDTH, PROMPT_Y);
+	display_clear_cell(input_x + column * DISPLAY_CELL_WIDTH, prompt_y);
 	return column;
 }
 
 void shell_run_once(unsigned prompt_x)
 {
-	display_draw_char('>', prompt_x, PROMPT_Y);
+    unsigned prompt_y = PROMPT_Y;
+	display_draw_char('>', prompt_x, prompt_y);
 
 	/*Reserve one cell for prompt and one for the following space */
 	const unsigned input_x = prompt_x + 2 * DISPLAY_CELL_WIDTH;
@@ -55,13 +74,51 @@ void shell_run_once(unsigned prompt_x)
 
 		if (ch == '\n')
 		{
-			echo_command(command, input_x);
-			return;
-		}
+            const char *reply = command;
+
+            if (command_equals(command, "HELP"))
+            {
+                static const char help_list[] = "COMMANDS HELP";
+                reply = "HELP";
+                if (columns >= sizeof(help_list) -1)
+                {
+                    reply = help_list;
+                }   
+            }
+            else if (command[0] != '\0')
+            {
+                static const char unknown[] = "UNKNOWN COMMAND";
+
+                reply = "X";
+                if (columns >= sizeof(unknown) - 1)
+                {
+                    reply = unknown;
+                }
+            }    
+
+            unsigned next_y = prompt_y + ROW_STEP;
+
+            if (reply[0] != '\0')
+            {
+                echo_command(reply, input_x, next_y);
+                next_y += ROW_STEP;
+            }
+
+            if (next_y + DISPLAY_CELL_HEIGHT > display_height())
+            {
+                return;
+            }
+
+            prompt_y = next_y;
+            column = 0;
+            command[0] = '\0';
+            display_draw_char('>', prompt_x, prompt_y);
+            continue;
+        }
 
 		if (ch == '\b')
 		{
-			column = erase_last_char(command, column, input_x);
+			column = erase_last_char(command, column, input_x, prompt_y);
 			continue;
 		}
 
@@ -70,7 +127,7 @@ void shell_run_once(unsigned prompt_x)
 		{
 			command[column] = (char)ch;
 			display_draw_char(ch, input_x + column *
-					DISPLAY_CELL_WIDTH, PROMPT_Y);
+					DISPLAY_CELL_WIDTH, prompt_y);
 			++column;
 			command[column] = '\0';
 		}
