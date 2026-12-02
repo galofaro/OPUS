@@ -28,7 +28,7 @@ $(BUILD)/keyboard.o: kernel/keyboard.c kernel/keyboard.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(BUILD)/shell.o: kernel/shell.c kernel/shell.h kernel/display.h \
-	kernel/keyboard.h Makefile | $(BUILD)
+	kernel/keyboard.h kernel/version.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(KERNEL): $(OBJECTS) kernel/linker.ld Makefile

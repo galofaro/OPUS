@@ -1,10 +1,11 @@
 #include "shell.h"
 #include "display.h"
 #include "keyboard.h"
+#include "version.h"
 
 enum
 {
-	PROMPT_Y = 56,
+	PROMPT_Y = 16,
 	ROW_STEP = 24,
 	COMMAND_BUFFER_SIZE = 32
 };
@@ -24,21 +25,6 @@ static int command_equals(const char input[], const char expected[])
     }
 
     return 0;
-}
-
-static void echo_command(const char command[], unsigned input_x, 
-                unsigned reply_y)
-{
-	if (display_height() < reply_y + DISPLAY_CELL_HEIGHT)
-	{
-		return;
-	}
-
-	for (unsigned i = 0; command[i] != '\0'; ++i)
-	{
-		unsigned x = input_x + i * DISPLAY_CELL_WIDTH;
-		display_draw_char((unsigned char)command[i], x, reply_y);
-	}
 }
 
 static unsigned erase_last_char(char command[], unsigned column,
@@ -78,12 +64,12 @@ void shell_run_once(unsigned prompt_x)
 
             if (command_equals(command, "HELP"))
             {
-                static const char help_list[] = "COMMANDS HELP";
-                reply = "HELP";
-                if (columns >= sizeof(help_list) -1)
-                {
-                    reply = help_list;
-                }   
+                static const char help_list[] = "COMMANDS HELP VERSION";
+                reply = help_list;
+            }
+            else if (command_equals(command, "VERSION"))
+            {
+                reply = OPUS_VERSION_BANNER;
             }
             else if (command[0] != '\0')
             {
@@ -98,15 +84,36 @@ void shell_run_once(unsigned prompt_x)
 
             unsigned next_y = prompt_y + ROW_STEP;
 
-            if (reply[0] != '\0')
+            unsigned used = 0;
+
+            for (const char *p = reply; *p != '\0'; ++p)
             {
-                echo_command(reply, input_x, next_y);
-                next_y += ROW_STEP;
+                if (used == columns)
+                {
+                    next_y += ROW_STEP;
+                    used = 0;
+                }
+
+                if (next_y + DISPLAY_CELL_HEIGHT > display_height())
+                {
+                    display_scroll_up(PROMPT_Y, ROW_STEP);
+                    next_y -= ROW_STEP;
+                }
+
+                display_draw_char((unsigned char)*p, 
+                        input_x + used * DISPLAY_CELL_WIDTH, next_y);
+                ++used;
             }
 
+            if (reply[0] != '\0')
+            {
+                next_y += ROW_STEP;
+            }
+            
             if (next_y + DISPLAY_CELL_HEIGHT > display_height())
             {
-                return;
+                display_scroll_up(PROMPT_Y, ROW_STEP);
+                next_y -= ROW_STEP;
             }
 
             prompt_y = next_y;

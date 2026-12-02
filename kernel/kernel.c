@@ -13,6 +13,19 @@ static volatile uint64_t base_revision[] = LIMINE_BASE_REVISION(6);
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
 
+enum 
+{
+    INVOCATION_DELAY_ITERATIONS = 1000000 
+};
+
+static void invocation_delay(void)
+{
+    for (unsigned i = 0; i < INVOCATION_DELAY_ITERATIONS; ++i)
+    {
+        __asm__ volatile ("pause");
+    }
+}
+
 static void start_console(void)
 {
 	/* Check the boot protocol and framebuffer format before writting
@@ -40,10 +53,35 @@ static void start_console(void)
 	for (unsigned i = 0; i < length; ++i){
 		unsigned char ch = (unsigned char)invocation[i];
 		display_draw_char(ch, text_x + i * advance, 32);
-	}
-	
-	shell_run_once(text_x);
 
+        if (i + 1 < length)
+        {
+            invocation_delay();
+        }
+	}
+
+    invocation_delay();
+
+    for (unsigned flash = 0; flash < 3; ++flash)
+    {
+        for (unsigned i = 0; i < length; ++i)
+        {
+            display_clear_cell(text_x + i * advance, 32);
+        }
+        invocation_delay();
+
+        for (unsigned i = 0; i< length; ++i)
+        {
+            unsigned char ch = (unsigned char)invocation[i];
+            display_draw_char(ch, text_x + i * advance, 32);
+        }
+
+        invocation_delay();
+        invocation_delay();
+    }
+
+    display_clear_screen();
+    shell_run_once(16);
 }
 
 /* The loader will enter here in x86-64 kernel mode with a usable stack. */

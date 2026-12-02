@@ -20,5 +20,7 @@ uint64_t display_height(void);
 void display_draw_char(unsigned char ch, unsigned left, unsigned top);
 void display_draw_cross(unsigned left, unsigned top);
 void display_clear_cell(unsigned left, unsigned top);
+void display_clear_screen(void);
+void display_scroll_up(unsigned top, unsigned distance);
 
 #endif
