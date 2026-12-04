@@ -1,6 +1,12 @@
 #include <limine.h>
 #include "shell.h"
 #include "display.h"
+#include "memory.h"
+
+enum
+{
+    INVOCATION_DELAY_ITERATIONS = 1000000
+};
 
 /* The linker places out requests between these markers so Limine can find 
  * them at boot. */
@@ -12,11 +18,6 @@ static volatile uint64_t base_revision[] = LIMINE_BASE_REVISION(6);
 
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
-
-enum 
-{
-    INVOCATION_DELAY_ITERATIONS = 1000000 
-};
 
 static void invocation_delay(void)
 {
@@ -33,7 +34,12 @@ static void start_console(void)
 	if(!LIMINE_BASE_REVISION_SUPPORTED(base_revision)){
 		return;
 	}
-	
+
+    if (!memory_init())
+    {
+        return;
+    }
+
 	if (!display_init())
 	{
 		return;

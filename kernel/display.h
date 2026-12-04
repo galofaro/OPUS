@@ -16,6 +16,9 @@ int display_init(void);
 uint64_t display_width(void);
 uint64_t display_height(void);
 
+/* Return the active framebuffer span in bytes, including row padding. */
+uint64_t display_framebuffer_bytes(void);
+
 /* Call drawing functions after successful display initialization. */
 void display_draw_char(unsigned char ch, unsigned left, unsigned top);
 void display_draw_cross(unsigned left, unsigned top);

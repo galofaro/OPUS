@@ -2,12 +2,15 @@
 #include "display.h"
 #include "keyboard.h"
 #include "version.h"
+#include "memory.h"
 
 enum
 {
 	PROMPT_Y = 16,
 	ROW_STEP = 24,
-	COMMAND_BUFFER_SIZE = 32
+	COMMAND_BUFFER_SIZE = 32,
+    MEMORY_REPLY_SIZE = 144,
+    BYTES_PER_KIB = 1024
 };
 
 /*Return 1 when the entire input matches the expected command. */
@@ -41,6 +44,64 @@ static unsigned erase_last_char(char command[], unsigned column,
 	return column;
 }
 
+/* Append a zero-terminated string and return the new end position. */
+static char *append_text(char output[], const char text[])
+{
+    while (*text != '\0')
+    {
+        *output = *text;
+        ++output;
+        ++text;
+    }
+
+    *output = '\0';
+    return output;
+}
+
+/* Append an unsigned decimal value and return the new end position. */
+static char *append_unsigned_decimal(char output[], uint64_t value)
+{
+    char digits[20];
+    unsigned count = 0;
+
+    do
+    {
+        digits[count] = (char)('0' + value % 10);
+        ++count;
+        value /= 10;
+    }
+    while (value != 0);
+
+    while (count != 0)
+    {
+        --count;
+        *output = digits[count];
+        ++output;
+    }
+
+    *output = '\0';
+    return output;
+}
+
+/*Format the separately counted kernel, stack, and core sizes. */
+static void format_memory_reply(char output[])
+{
+    uint64_t kernel_kib = memory_kernel_bytes() / BYTES_PER_KIB;
+    uint64_t stack_kib = memory_stack_bytes() / BYTES_PER_KIB;
+    uint64_t core_kib = kernel_kib + stack_kib;
+    char *end = output;
+
+    end = append_text(end, "KERNEL ");
+    end = append_unsigned_decimal(end, kernel_kib);
+    end = append_text(end, " KIB STACK ");
+    end = append_unsigned_decimal(end, stack_kib);
+    end = append_text(end, " KIB CORE ");
+    end = append_unsigned_decimal(end, core_kib);
+    end = append_text(end, " KIB FRAMEBUFFER ");
+    end = append_unsigned_decimal(end, display_framebuffer_bytes());
+    (void)append_text(end, " BYTES");
+}
+
 void shell_run_once(unsigned prompt_x)
 {
     unsigned prompt_y = PROMPT_Y;
@@ -53,6 +114,7 @@ void shell_run_once(unsigned prompt_x)
 	unsigned column = 0;
 	char command[COMMAND_BUFFER_SIZE];
 	command[0] = '\0';
+    char memory_reply[MEMORY_REPLY_SIZE];
 
 	for (;;)
 	{
@@ -64,12 +126,17 @@ void shell_run_once(unsigned prompt_x)
 
             if (command_equals(command, "HELP"))
             {
-                static const char help_list[] = "COMMANDS HELP VERSION";
+                static const char help_list[] = "COMMANDS HELP VERSION MEMORY";
                 reply = help_list;
             }
             else if (command_equals(command, "VERSION"))
             {
                 reply = OPUS_VERSION_BANNER;
+            }
+            else if (command_equals(command, "MEMORY"))
+            {
+                format_memory_reply(memory_reply);
+                reply = memory_reply;
             }
             else if (command[0] != '\0')
             {

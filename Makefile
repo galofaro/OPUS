@@ -3,7 +3,7 @@ LD = x86_64-elf-ld
 BUILD = build
 KERNEL = $(BUILD)/opus.elf
 OBJECTS = $(BUILD)/kernel.o $(BUILD)/keyboard.o $(BUILD)/display.o \
-	  $(BUILD)/shell.o
+	  $(BUILD)/shell.o $(BUILD)/memory.o
 
 CFLAGS = --target=x86_64-unknown-none-elf -std=c11 -O2 -Wall -Wextra \
          -ffreestanding -fno-stack-protector -fno-pic -mcmodel=kernel \
@@ -17,7 +17,7 @@ $(BUILD):
 	mkdir -p "$@"
 
 $(BUILD)/kernel.o: kernel/kernel.c kernel/shell.h kernel/display.h \
-	vendor/limine-12.11.2/include/limine.h Makefile | $(BUILD)
+	kernel/memory.h vendor/limine-12.11.2/include/limine.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(BUILD)/display.o: kernel/display.c kernel/display.h \
@@ -28,7 +28,11 @@ $(BUILD)/keyboard.o: kernel/keyboard.c kernel/keyboard.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(BUILD)/shell.o: kernel/shell.c kernel/shell.h kernel/display.h \
-	kernel/keyboard.h kernel/version.h Makefile | $(BUILD)
+	kernel/keyboard.h kernel/memory.h kernel/version.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+
+$(BUILD)/memory.o: kernel/memory.c kernel/memory.h \
+	vendor/limine-12.11.2/include/limine.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(KERNEL): $(OBJECTS) kernel/linker.ld Makefile

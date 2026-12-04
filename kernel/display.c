@@ -230,3 +230,12 @@ uint64_t display_height(void)
 	return active_framebuffer->height;
 }
 
+uint64_t display_framebuffer_bytes(void)
+{
+    if (active_framebuffer == 0)
+    {
+        return 0;
+    }
+
+    return active_framebuffer->pitch * active_framebuffer->height;
+}
