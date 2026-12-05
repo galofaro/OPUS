@@ -13,21 +13,29 @@ enum
     BYTES_PER_KIB = 1024
 };
 
-/*Return 1 when the entire input matches the expected command. */
+/* Match typed ASCII letters against a complete uppercase command name. */
 static int command_equals(const char input[], const char expected[])
 {
     unsigned i = 0;
 
-    while (input[i] == expected[i])
+    while (input[i] != '\0')
     {
-        if(input[i] == '\0')
+        char ch = input[i];
+
+        if (ch >= 'a' && ch <= 'z')
         {
-            return 1;
+            ch = (char)(ch - 'a' + 'A');
         }
+
+        if (ch != expected[i])
+        {
+            return 0;
+        }
+
         ++i;
     }
 
-    return 0;
+    return expected[i] == '\0';
 }
 
 static unsigned erase_last_char(char command[], unsigned column,

@@ -31,6 +31,13 @@ unsigned char keyboard_read_char(void)
 	/* Map translated keyboard scan codes to uppercase letters,
 	 * space, and editing. */
 	static const unsigned char keymap[256] = {
+            [0x02] = '1', [0x03] = '2', [0x04] = '3', [0x05] = '4',
+            [0x06] = '5', [0x07] = '6', [0x08] = '7', [0x09] = '8',
+            [0x0a] = '9', [0x0b] = '0', [0x0c] = '-', [0x0d] = '=',
+            [0x1a] = '[', [0x1b] = ']', [0x27] = ';', [0x28] = '\'',
+            [0x29] = '`', [0x2b] = '\\', [0x33] = ',', [0x34] = '.',
+            [0x35] = '/',
+
 	        [0x10] = 'Q', [0x11] = 'W', [0x12] = 'E', [0x13] = 'R',
 	        [0x14] = 'T', [0x15] = 'Y', [0x16] = 'U', [0x17] = 'I',
 	        [0x18] = 'O', [0x19] = 'P',
@@ -44,6 +51,23 @@ unsigned char keyboard_read_char(void)
 
         	[0x39] = ' ', [0x0e] = '\b', [0x1c] = '\n',
 	};
+
+    /* US symbols produced while either Shift key is held. */
+    static const unsigned char shifted_symbols[128] =
+    {
+        [0x02] = '!', [0x03] = '@', [0x04] = '#', [0x05] = '$',
+        [0x06] = '%', [0x07] = '^', [0x08] = '&', [0x09] = '*',
+        [0x0a] = '(', [0x0b] = ')', [0x0c] = '_', [0x0d] = '+',
+        [0x1a] = '{', [0x1b] = '}', [0x27] = ':', [0x28] = '"',
+        [0x29] = '~', [0x2b] = '|', [0x33] = '<', [0x34] = '>',
+        [0x35] = '?',
+    }; 
+
+    enum
+    {
+        LEFT_SHIFT = 0x2a,
+        RIGHT_SHIFT = 0x36
+    };
 
 	/* Preserve held-key state between calls */
 	static uint8_t key_down[128];
@@ -63,22 +87,40 @@ unsigned char keyboard_read_char(void)
 			continue;
 		}
 
-		uint8_t code = byte & 0x7f;
-		unsigned char ch = keymap[code];
-		if (ch == 0){
-			continue;
-		}
+        uint8_t code = byte & 0x7f;
 
-		if (byte & 0x80){
-			key_down[code] = 0;
-			continue;
-		}
-		if (key_down[code]){
-			continue;
-		}
+        if (byte & 0x80)
+        {
+            key_down[code] = 0;
+            continue;
+        }
 
-		key_down[code] = 1;
-		return ch;
-	}
+        if (key_down[code])
+        {
+            continue;
+        }
+
+        key_down[code] = 1;
+
+        unsigned char ch = keymap[code];
+        if (ch == 0)
+        {
+            continue;
+        }
+
+        int shifted = key_down[LEFT_SHIFT] || key_down[RIGHT_SHIFT];
+
+        if (shifted && shifted_symbols[code] != 0)
+        {
+            return shifted_symbols[code];
+        }
+
+        if (!shifted && ch >= 'A' && ch <= 'Z')
+        {
+            return (unsigned char)(ch + 'a' - 'A');
+        }
+
+        return ch;
+   	}
 
 }

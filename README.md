@@ -17,6 +17,8 @@ milestone at a time. Its custom x86-64 kernel is written in C and assembly.
 Development takes place on macOS, with QEMU for routine testing and a Lenovo
 ThinkPad T440p as the first physical target.
 
-See the [C style guide](STYLE.md) for coding conventions.
+Follow the [Genesis build guide](BUILD.md) to build the kernel, boot it in
+64 MiB QEMU, and refresh the T440p test USB. See the [C style guide](STYLE.md)
+for coding conventions.
 
 *Ora et labora — Pray and work.*

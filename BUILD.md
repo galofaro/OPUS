@@ -1,0 +1,136 @@
+# Building OPUS Genesis
+
+## Prepare the macOS host
+
+Start in the repository root in a zsh Terminal on an Apple Silicon Mac.
+The verified toolchain uses Apple Clang, Make, the `x86_64-elf-ld` cross
+linker, mtools, and `qemu-system-x86_64`. Check the tools on your path:
+
+```zsh
+command -v clang make x86_64-elf-ld mformat mmd mcopy mtype qemu-system-x86_64
+```
+
+The [Makefile](Makefile) uses the firmware directory under
+`$(brew --prefix qemu)/share/qemu`. It needs `edk2-x86_64-code.fd` and
+`edk2-i386-vars.fd`. For another installation, pass
+`QEMU_FIRMWARE_DIR=/path/to/firmware` to the QEMU Make command.
+
+The repository includes stock Limine 12.11.2 for x86-64 UEFI and its
+protocol header under `vendor/limine-12.11.2/`. The header is pinned to
+commit `877c2d4c50e170575f8b8e7fbf7b8fa89b1dc157`.
+
+## Build and identify the kernel
+
+For a fresh build, keep the same Terminal open through the QEMU check:
+
+```zsh
+genesis_build=$(mktemp -d) && make BUILD="$genesis_build" all
+file "$genesis_build/opus.elf"
+shasum -a 256 "$genesis_build/opus.elf"
+```
+
+Continue once Make succeeds and `file` identifies a statically linked,
+64-bit x86-64 ELF executable. Record the hash to identify the kernel
+you test. For routine incremental builds, plain `make` uses `build/`.
+
+## Refresh the image and boot in QEMU
+
+```zsh
+make BUILD="$genesis_build" run-64m
+```
+
+On a fresh build, Make verifies the stock loader checksum, copies the
+loader, reduces its firmware reservation from 64 MiB to 8 MiB, and verifies
+the patched copy. Both checks should print `OK`. Make packages that copy,
+`opus.elf`, and `limine.conf` into `opus-64m.img`. Running the same command
+after a source change refreshes the image as needed. With the default build
+directory, use `make run-64m`.
+
+QEMU boots with q35, TCG, 64 MiB guest RAM, UEFI, and networking disabled.
+Watch for the invocation, three flashes, and the upper-left prompt. In the
+QEMU window, perform these checks:
+
+1. Enter `VERSION` and compare the banner with [kernel/version.h](kernel/version.h).
+2. On the 0.01.3 development build, type `hElP?`, erase the question mark,
+   and press Enter. Expect `COMMANDS HELP VERSION MEMORY`.
+3. Enter `MEMORY` and record the full line. The core counts the page-rounded
+   kernel image and reserved stack. Framebuffer bytes equal pitch times height.
+4. Enter `HELPX`. Expect `UNKNOWN COMMAND` followed by a working prompt.
+
+Enter `quit` in the Terminal's QEMU monitor to exit.
+
+### Verified QEMU result — December 4, 2026
+
+The Genesis 0.01.3 working tree with the printable ASCII font and US keyboard
+changes built in an empty output directory. Both loader checks and all four
+shell checks passed. The banner was `OPUS GENESIS 0.01.3`.
+
+```text
+ELF SHA-256  1139adda83e5aab7280beccf97fd29f23066b41d2f2cfac4ef23cf92f3beb7a0
+KERNEL 20 KIB STACK 64 KIB CORE 84 KIB FRAMEBUFFER 4096000 BYTES
+```
+
+## Refresh an existing T440p test USB
+
+Use the dedicated USB already prepared with stock Limine 12.11.2 and its
+configuration. The hardware test uses 64-bit UEFI, Secure Boot disabled,
+and the built-in keyboard. On macOS, connect the USB and identify it:
+
+```zsh
+diskutil list external physical
+```
+
+For the tested 15.6 GB drive, partition 1 is EFI and partition 2 is OPUS.
+Read the identifiers from the current listing. Stop if the layout differs.
+Set the two variables below to the whole device and its raw EFI partition,
+using the same disk number for both. Replace both occurrences of `N`.
+
+```zsh
+usb_disk=/dev/diskN
+usb_efi=/dev/rdiskNs1
+(
+    set -e -o pipefail
+    kernel_file="${genesis_build:?Set genesis_build to the tested build directory}/opus.elf"
+    shasum -a 256 "$kernel_file"
+    diskutil unmountDisk "$usb_disk"
+    sudo mcopy -o -i "$usb_efi" "$kernel_file" ::/boot/opus.elf
+    sudo mtype -i "$usb_efi" ::/boot/opus.elf | cmp "$kernel_file" -
+    diskutil eject "$usb_disk"
+)
+```
+
+Use the same kernel file whose hash you recorded during QEMU testing.
+The copy replaces only the kernel on the EFI partition. A silent `cmp`
+means the readback matched byte for byte. After successful ejection, insert
+the USB in the powered-off T440p. Power on, tap F12, and select the USB.
+Check the startup, version, commands, and memory output. Exercise the
+31-character input limit, Backspace and replacement at capacity, empty
+Enter, and bottom-row scrolling. Shut down, remove the USB, and verify
+that Arch boots normally.
+
+### Verified T440p checkpoint — December 4, 2026
+
+Tag `0.01.3` identifies the Genesis kernel tested on the T440p. USB readback
+matched the fresh QEMU ELF byte for byte. Its SHA-256 was
+`1139adda83e5aab7280beccf97fd29f23066b41d2f2cfac4ef23cf92f3beb7a0`.
+Startup completed with three flashes. Lowercase `version` returned
+`OPUS GENESIS 0.01.3` and `memory` returned:
+
+```text
+KERNEL 20 KIB STACK 64 KIB CORE 84 KIB FRAMEBUFFER 1228800 BYTES
+```
+
+Both Shift keys worked individually and together, including release in
+either order. All US digit and punctuation lines matched. Backspacing
+`hElP?` to `hElP` produced the command list on Enter. The 31-character
+limit, replacement at capacity, empty input, bottom-row scrolling and
+editing all passed. Arch booted normally after shutdown and USB removal.
+
+## Genesis limits
+
+The keyboard driver polls the translated scan codes provided by the tested
+boot environment. The 0.01.3 keyboard mapping assumes a US layout. The shell
+accepts 31 input characters per line and has no persistent file storage.
+The memory report excludes firmware, page tables, and other loader data.
+Stock Limine first reached the prompt at 117 MiB in the recorded QEMU tests.
+The 64 MiB QEMU recipe uses the patched loader described above.
