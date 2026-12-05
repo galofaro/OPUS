@@ -56,7 +56,7 @@ extern void exceptions_invalid_opcode_entry(void);
 void exceptions_init(void)
 {
     uint16_t code_selector;
-    const struct idt_pointer pointer = 
+    const struct idt_pointer pointer =
     {
         .limit = (uint16_t)(sizeof(idt) - 1),
         .base = (uintptr_t)idt
@@ -74,7 +74,7 @@ static void draw_fault_line(const char *text, unsigned y)
     unsigned x = 16;
     uint64_t width = display_width();
 
-    if (y * DISPLAY_CELL_HEIGHT > display_height())
+    if (y + DISPLAY_CELL_HEIGHT > display_height())
     {
         return;
     }
@@ -100,7 +100,7 @@ void exceptions_report_invalid_opcode(uint64_t saved_rip)
     }
 
     display_clear_screen();
-    draw_fault_line("INVALID OPODE VECTOR 6", 16);
+    draw_fault_line("INVALID OPCODE VECTOR 6", 16);
     draw_fault_line(line, 40);
 
 }

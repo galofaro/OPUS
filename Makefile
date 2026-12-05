@@ -95,4 +95,4 @@ run-64m: $(BUILD)/opus-64m.img
 
 .PHONY: run-64m-ud2
 run-64m-ud2:
-	$(MAKE) BUILD="$(BUILD)/ud2" OPUS_TEST_UD2=1 run-64m 
+	$(MAKE) BUILD="$(BUILD)/ud2" OPUS_TEST_UD2=1 run-64m
