@@ -8,7 +8,11 @@ OBJECTS = $(BUILD)/kernel.o $(BUILD)/keyboard.o $(BUILD)/display.o \
 CFLAGS = --target=x86_64-unknown-none-elf -std=c11 -O2 -Wall -Wextra \
          -ffreestanding -fno-stack-protector -fno-pic -mcmodel=kernel \
          -mno-red-zone -mgeneral-regs-only -fno-asynchronous-unwind-tables
-CFLAGS += -Ivendor/limine-12.11.2/include
+CFLAGS += -Ikernel -Ivendor/limine-12.11.2/include
+ifeq ($(OPUS_TEST_UD2), 1)
+CFLAGS += -DOPUS_TEST_UD2
+OBJECTS += $(BUILD)/exceptions.o $(BUILD)/exceptions_entry.o
+endif
 
 .PHONY: all inspect
 all: $(KERNEL)
@@ -17,7 +21,8 @@ $(BUILD):
 	mkdir -p "$@"
 
 $(BUILD)/kernel.o: kernel/kernel.c kernel/shell.h kernel/display.h \
-	kernel/memory.h vendor/limine-12.11.2/include/limine.h Makefile | $(BUILD)
+	kernel/memory.h kernel/x86_64/exceptions.h \
+	vendor/limine-12.11.2/include/limine.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(BUILD)/display.o: kernel/display.c kernel/display.h \
@@ -34,6 +39,14 @@ $(BUILD)/shell.o: kernel/shell.c kernel/shell.h kernel/display.h \
 $(BUILD)/memory.o: kernel/memory.c kernel/memory.h \
 	vendor/limine-12.11.2/include/limine.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
+
+$(BUILD)/exceptions.o: kernel/x86_64/exceptions.c kernel/x86_64/exceptions.h \
+	kernel/display.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+
+$(BUILD)/exceptions_entry.o: kernel/x86_64/exceptions_entry.S \
+	Makefile | $(BUILD)
+	$(CC) --target=x86_64-unknown-none-elf -c $< -o "$@"
 
 $(KERNEL): $(OBJECTS) kernel/linker.ld Makefile
 	$(LD) -m elf_x86_64 -static -z max-page-size=0x1000 \
@@ -79,3 +92,7 @@ run-64m: $(BUILD)/opus-64m.img
 	    -drive "if=pflash,format=raw,unit=1,snapshot=on,file=$(QEMU_FIRMWARE_DIR)/edk2-i386-vars.fd" \
 	    -drive "format=raw,snapshot=on,file=$<" \
 	    -monitor stdio
+
+.PHONY: run-64m-ud2
+run-64m-ud2:
+	$(MAKE) BUILD="$(BUILD)/ud2" OPUS_TEST_UD2=1 run-64m 

@@ -2,6 +2,7 @@
 #include "shell.h"
 #include "display.h"
 #include "memory.h"
+#include "x86_64/exceptions.h"
 
 enum
 {
@@ -44,6 +45,15 @@ static void start_console(void)
 	{
 		return;
 	}
+
+#ifdef OPUS_TEST_UD2
+    exceptions_init();
+    __asm__ volatile (
+        "opus_test_ud2:\n\t"
+        "ud2"
+        ::: "memory"
+    );
+#endif
 
 	display_draw_cross(16, 32);
 
@@ -88,31 +98,6 @@ static void start_console(void)
 
     display_clear_screen();
     shell_run_once(16);
-    
-    /* Show printable ASCII in six rows for visual verification 
-    enum
-    {
-        CHART_LEFT = 16,
-        CHART_TOP = 16,
-        CHART_COLUMNS = 16,
-        CHART_ROWS = 6,
-        CHART_ROW_STEP = 20
-    };
-
-    if (display_width() < CHART_LEFT + CHART_COLUMNS * DISPLAY_CELL_WIDTH ||
-            display_height() < CHART_TOP + CHART_ROWS * CHART_ROW_STEP)
-    {
-        return;
-    }
-
-    for (unsigned code = 0x20; code <= 0x7e; ++code)
-    {
-        unsigned index = code - 0x20;
-        unsigned x = CHART_LEFT + (index % CHART_COLUMNS) * DISPLAY_CELL_WIDTH;
-        unsigned y = CHART_TOP + (index / CHART_COLUMNS) * CHART_ROW_STEP;
-
-        display_draw_char((unsigned char)code, x, y);
-    }*/
 }
 
 /* The loader will enter here in x86-64 kernel mode with a usable stack. */
