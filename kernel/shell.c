@@ -9,7 +9,14 @@ enum
 	PROMPT_Y = 16,
 	ROW_STEP = 24,
 	COMMAND_BUFFER_SIZE = 32,
+#ifdef OPUS_TEST_MEMMAP
+    MEMORY_REPLY_SIZE = 144 + 5 * 20 
+        + (sizeof(" MAP ENTRIES: USABLE: KIB" 
+                   " ENTRY 0 BASE: LENGTH: TYPE: " ) - 1)
+        + 20 + (sizeof(" CANDIDATE PAGES: ") -1),
+#else
     MEMORY_REPLY_SIZE = 144,
+#endif
     BYTES_PER_KIB = 1024
 };
 
@@ -91,6 +98,84 @@ static char *append_unsigned_decimal(char output[], uint64_t value)
     return output;
 }
 
+#ifdef OPUS_TEST_MEMMAP
+/* Append the selected memory map entry or explain why it cannot be read. */
+static void append_map_entry(char output[], uint64_t index)
+{
+    struct memory_range range;
+    char *end = output;
+
+    if (index >= memory_map_entry_count())
+    {
+        (void)append_text(end, "MAP INDEX OUT OF RANGE");
+        return;
+    }
+
+    if (!memory_read_range(index, &range))
+    {
+        (void)append_text(end, "MAP ENTRY UNAVAILABLE");
+        return;
+    }
+
+    end = append_text(end, "ENTRY ");
+    end = append_unsigned_decimal(end, index);
+    end = append_text(end, " BASE: ");
+    end = append_unsigned_decimal(end, range.base);
+    end = append_text(end, " LENGTH: ");
+    end = append_unsigned_decimal(end, range.length);
+    end = append_text(end, " TYPE: ");
+    (void)append_unsigned_decimal(end, range.type);
+}
+
+/* Recognize MAP as a whole command word, allowing mixed case. */
+static int is_map_command(const char input[])
+{
+    return (input[0] == 'M' || input[0] == 'm') &&
+           (input[1] == 'A' || input[1] == 'a') &&
+           (input[2] == 'P' || input[2] == 'p') &&
+           (input[3] == ' ' || input[3] == '\0');
+}
+
+/* Read a decimal index after MAP and format the selected entry. */
+static void format_map_reply(char output[], const char args[])
+{
+    uint64_t index = 0;
+
+    while (*args == ' ')
+    {
+        ++args;
+    }
+
+    if (*args == '\0')
+    {
+        (void)append_text(output, "USAGE: MAP <INDEX>");
+        return;
+    }
+
+    while (*args != '\0')
+    {
+        if (*args < '0' || *args > '9')
+        {
+            (void)append_text(output, "USAGE: MAP <INDEX>");
+            return;
+        }
+
+        unsigned digit = (unsigned)(*args - '0');
+
+        if (index > (UINT64_MAX - digit) / 10)
+        {
+            (void)append_text(output, "MAP INDEX OUT OF RANGE");
+            return;
+        }
+
+        index = index * 10 + digit;
+        ++args;
+    }
+
+    append_map_entry(output, index);
+}
+#endif
+
 /*Format the separately counted kernel, stack, and core sizes. */
 static void format_memory_reply(char output[])
 {
@@ -99,15 +184,37 @@ static void format_memory_reply(char output[])
     uint64_t core_kib = kernel_kib + stack_kib;
     char *end = output;
 
-    end = append_text(end, "KERNEL ");
+    end = append_text(end, "KERNEL: ");
     end = append_unsigned_decimal(end, kernel_kib);
-    end = append_text(end, " KIB STACK ");
+    end = append_text(end, " KIB STACK: ");
     end = append_unsigned_decimal(end, stack_kib);
-    end = append_text(end, " KIB CORE ");
+    end = append_text(end, " KIB CORE: ");
     end = append_unsigned_decimal(end, core_kib);
-    end = append_text(end, " KIB FRAMEBUFFER ");
+    end = append_text(end, " KIB\nFRAMEBUFFER: ");
     end = append_unsigned_decimal(end, display_framebuffer_bytes());
-    (void)append_text(end, " BYTES");
+    end = append_text(end, " BYTES");
+#ifdef OPUS_TEST_MEMMAP
+    struct memory_inventory inventory;
+
+    end = append_text(end, "\nMAP ENTRIES: ");
+    end = append_unsigned_decimal(end, memory_map_entry_count());
+    end = append_text(end, " USABLE: ");
+
+    if (memory_count_inventory(&inventory))
+    {
+        end = append_unsigned_decimal(end, 
+                inventory.usable_bytes / BYTES_PER_KIB);
+        end = append_text(end, " KIB CANDIDATE PAGES: ");
+        end = append_unsigned_decimal(end, inventory.candidate_pages);
+    }
+    else
+    {
+        end = append_text(end, "UNAVAILABLE CANDIDATE PAGES: UNAVAILABLE");
+    }
+
+    end = append_text(end, " \n");
+    append_map_entry(end, 0);
+#endif
 }
 
 void shell_run_once(unsigned prompt_x)
@@ -134,7 +241,11 @@ void shell_run_once(unsigned prompt_x)
 
             if (command_equals(command, "HELP"))
             {
-                static const char help_list[] = "COMMANDS HELP VERSION MEMORY";
+                static const char help_list[] = "COMMANDS HELP VERSION MEMORY"
+#ifdef OPUS_TEST_MEMMAP
+                " MAP"
+#endif
+                ;
                 reply = help_list;
             }
             else if (command_equals(command, "VERSION"))
@@ -146,6 +257,13 @@ void shell_run_once(unsigned prompt_x)
                 format_memory_reply(memory_reply);
                 reply = memory_reply;
             }
+#ifdef OPUS_TEST_MEMMAP
+            else if (is_map_command(command))
+            {
+                format_map_reply(memory_reply, command + 3);
+                reply = memory_reply;
+            }
+#endif
             else if (command[0] != '\0')
             {
                 static const char unknown[] = "UNKNOWN COMMAND";
@@ -163,7 +281,7 @@ void shell_run_once(unsigned prompt_x)
 
             for (const char *p = reply; *p != '\0'; ++p)
             {
-                if (used == columns)
+                if (*p == '\n' || used == columns)
                 {
                     next_y += ROW_STEP;
                     used = 0;
@@ -173,6 +291,11 @@ void shell_run_once(unsigned prompt_x)
                 {
                     display_scroll_up(PROMPT_Y, ROW_STEP);
                     next_y -= ROW_STEP;
+                }
+                
+                if (*p == '\n')
+                {
+                    continue;
                 }
 
                 display_draw_char((unsigned char)*p, 

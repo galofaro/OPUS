@@ -13,6 +13,9 @@ ifeq ($(OPUS_TEST_UD2), 1)
 CFLAGS += -DOPUS_TEST_UD2
 OBJECTS += $(BUILD)/exceptions.o $(BUILD)/exceptions_entry.o
 endif
+ifeq ($(OPUS_TEST_MEMMAP), 1)
+CFLAGS += -DOPUS_TEST_MEMMAP
+endif
 
 .PHONY: all inspect
 all: $(KERNEL)
@@ -96,3 +99,7 @@ run-64m: $(BUILD)/opus-64m.img
 .PHONY: run-64m-ud2
 run-64m-ud2:
 	$(MAKE) BUILD="$(BUILD)/ud2" OPUS_TEST_UD2=1 run-64m
+
+.PHONY: run-64m-memmap
+run-64m-memmap:
+	$(MAKE) BUILD="$(BUILD)/memmap" OPUS_TEST_MEMMAP=1 OPUS_TEST_UD2=0 run-64m
