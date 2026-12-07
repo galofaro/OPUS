@@ -13,7 +13,8 @@ enum
     MEMORY_REPLY_SIZE = 144 + 5 * 20 
         + (sizeof(" MAP ENTRIES: USABLE: KIB" 
                    " ENTRY 0 BASE: LENGTH: TYPE: " ) - 1)
-        + 20 + (sizeof(" CANDIDATE PAGES: ") -1),
+        + 20 + (sizeof(" CANDIDATE PAGES: ") -1)
+        + (sizeof("\nPOOL BASE: FREE: ") - 1) + 20 + 1,
 #else
     MEMORY_REPLY_SIZE = 144,
 #endif
@@ -127,6 +128,21 @@ static void append_map_entry(char output[], uint64_t index)
     (void)append_unsigned_decimal(end, range.type);
 }
 
+/* Claim one pool page and report its physical address. */
+static void reply_to_alloc(char output[])
+{
+    uint64_t address = memory_allocate_page();
+
+    if (address == 0)
+    {
+        (void)append_text(output, "NO FREE POOL PAGE");
+        return;
+    }
+
+    char *end = append_text(output, "ALLOCATED PHYS: ");
+    (void)append_unsigned_decimal(end, address);
+}
+
 /* Recognize MAP as a whole command word, allowing mixed case. */
 static int is_map_command(const char input[])
 {
@@ -136,10 +152,31 @@ static int is_map_command(const char input[])
            (input[3] == ' ' || input[3] == '\0');
 }
 
-/* Read a decimal index after MAP and format the selected entry. */
-static void format_map_reply(char output[], const char args[])
+/* Recognize FREE as a whole command word, allowing mixed case. */
+static int is_free_command(const char input[])
 {
-    uint64_t index = 0;
+    return (input[0] == 'F' || input[0] == 'f') &&
+           (input[1] == 'R' || input[1] == 'r') &&
+           (input[2] == 'E' || input[2] == 'e') &&
+           (input[3] == 'E' || input[3] == 'e') &&
+           (input[4] == ' ' || input[4] == '\0');
+}
+
+enum number_command
+{
+    MAP_INDEX,
+    FREE_ADDRESS
+};
+
+/* Read one decimal argument and run the selected diagnostic command. */
+static void reply_to_number(char output[], const char args[],
+        enum number_command command)
+{
+    uint64_t value = 0;
+    const char *usage = command == MAP_INDEX
+        ? "USAGE: MAP <INDEX>" : "USAGE: FREE <ADDRESS>";
+    const char *overflow = command == MAP_INDEX
+        ? "MAP INDEX OUT OF RANGE" : "INVALID PAGE ADDRESS";
 
     while (*args == ' ')
     {
@@ -162,17 +199,30 @@ static void format_map_reply(char output[], const char args[])
 
         unsigned digit = (unsigned)(*args - '0');
 
-        if (index > (UINT64_MAX - digit) / 10)
+        if (value > (UINT64_MAX - digit) / 10)
         {
             (void)append_text(output, "MAP INDEX OUT OF RANGE");
             return;
         }
 
-        index = index * 10 + digit;
+        value = value * 10 + digit;
         ++args;
     }
 
-    append_map_entry(output, index);
+    if (command == MAP_INDEX)
+    {
+        append_map_entry(output, value);
+        return;
+    }
+
+    if (!memory_release_page(value))
+    {
+        (void)append_text(output, "PAGE RELEASE REJECTED");
+        return;
+    }
+
+    char *end = append_text(output, "RELEASED PHYS: ");
+    (void)append_unsigned_decimal(end, value);
 }
 #endif
 
@@ -212,7 +262,21 @@ static void format_memory_reply(char output[])
         end = append_text(end, "UNAVAILABLE CANDIDATE PAGES: UNAVAILABLE");
     }
 
-    end = append_text(end, " \n");
+    struct memory_pool_status pool;
+
+    if (memory_read_pool_status(&pool))
+    {
+        end = append_text(end, "\nPOOL BASE: ");
+        end = append_unsigned_decimal(end, pool.base);
+        end = append_text(end, " FREE: ");
+        end = append_unsigned_decimal(end, pool.free_pages);
+    }
+    else
+    {
+        end = append_text(end, "\nPOOL UNAVAILABLE");
+    }
+
+    end = append_text(end, "\n");
     append_map_entry(end, 0);
 #endif
 }
@@ -243,7 +307,7 @@ void shell_run_once(unsigned prompt_x)
             {
                 static const char help_list[] = "COMMANDS HELP VERSION MEMORY"
 #ifdef OPUS_TEST_MEMMAP
-                " MAP"
+                " MAP ALLOC PAGECHECK"
 #endif
                 ;
                 reply = help_list;
@@ -258,9 +322,25 @@ void shell_run_once(unsigned prompt_x)
                 reply = memory_reply;
             }
 #ifdef OPUS_TEST_MEMMAP
+            else if (command_equals(command, "PAGECHECK"))
+            {
+                reply = memory_check_page_writes()
+                    ? "PAGE WRITES VERIFIED"
+                    : "PAGE WRITES UNVERIFIED";
+            }
+            else if (command_equals(command, "ALLOC"))
+            {
+                reply_to_alloc(memory_reply);
+                reply = memory_reply;
+            }
             else if (is_map_command(command))
             {
-                format_map_reply(memory_reply, command + 3);
+                reply_to_number(memory_reply, command + 3, MAP_INDEX);
+                reply = memory_reply;
+            }
+            else if (is_free_command(command))
+            {
+                reply_to_number(memory_reply, command + 4, FREE_ADDRESS);
                 reply = memory_reply;
             }
 #endif

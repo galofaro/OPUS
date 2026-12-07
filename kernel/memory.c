@@ -5,6 +5,8 @@
 enum
 {
     MEMORY_PAGE_SIZE = 4096,
+    MEMORY_POOL_PAGES = 8,
+    MEMORY_POOL_BYTES = MEMORY_POOL_PAGES * MEMORY_PAGE_SIZE,
     KERNEL_STACK_SIZE = 64 * 1024
 };
 
@@ -21,6 +23,13 @@ static volatile struct limine_stack_size_request stack_size_request = {
 };
 
 #ifdef OPUS_TEST_MEMMAP
+/* Each set bit marks one allocated page in the eight-page pool. */
+static struct
+{
+    uint64_t base;
+    uint8_t allocated;
+} page_pool;
+
 /* Ask Limine for the physical memory ranges used by the F2a inventory. */
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_memmap_request memmap_request = 
@@ -29,6 +38,16 @@ static volatile struct limine_memmap_request memmap_request =
     .revision = 0,
     .response = 0,
 };
+
+/* Ask Limine for the direct-map offset used to access physical RAM. */
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_hhdm_request hhdm_request = 
+{
+    .id = LIMINE_HHDM_REQUEST_ID,
+    .revision = 0,
+    .response = 0,
+};
+
 #endif
 
 /* Check the boot responses required by this build. */
@@ -40,6 +59,11 @@ int memory_init(void)
     if (map == 0 || map->entry_count == 0 || map->entries == 0)
     {
         return 0;
+    }
+
+    if (page_pool.base == 0)
+    {
+        (void)memory_find_pool_base(&page_pool.base);
     }
 #endif
 
@@ -74,6 +98,156 @@ int memory_read_range(uint64_t index, struct memory_range *range)
     range->length = entry->length;
     range->type = entry->type;
     return 1;
+}
+
+/* Find eight consecutive usable pages for the first physical pool. */
+int memory_find_pool_base(uint64_t *result)
+{
+    uint64_t count = memory_map_entry_count();
+
+    if (result == 0)
+    {
+        return 0;
+    }
+
+    for (uint64_t index = 0; index < count; ++index)
+    {
+        struct memory_range range;
+
+        if (!memory_read_range(index, &range))
+        {
+            return 0;
+        }
+
+        if (range.type != LIMINE_MEMMAP_USABLE)
+        {
+            continue;
+        }
+
+        if (range.base % MEMORY_PAGE_SIZE != 0 ||
+                range.length % MEMORY_PAGE_SIZE != 0)
+        {
+            return 0;
+        }
+
+        uint64_t skip = range.base == 0 ? MEMORY_PAGE_SIZE : 0;
+
+        if (range.length < skip + MEMORY_POOL_BYTES)
+        {
+            continue;
+        }
+
+        *result = range.base + skip;
+        return 1;
+    }
+    return 0;
+}
+
+/* Report the selected pool's physical base and number of free pages. */
+int memory_read_pool_status(struct memory_pool_status *result)
+{
+    unsigned free_pages = 0;
+
+    if (result == 0 || page_pool.base == 0)
+    {
+         return 0;
+    }
+
+    for (unsigned slot = 0; slot < MEMORY_POOL_PAGES; ++slot)
+    {
+        unsigned mask = 1u << slot; //1 bit at a time
+
+        if ((page_pool.allocated & mask) == 0)
+        {
+            ++free_pages;
+        }
+    }
+
+    result->base = page_pool.base;
+    result->free_pages = free_pages;
+    return 1;
+}
+
+/* Claim the first free pool page, returning its physical address or zero. */
+uint64_t memory_allocate_page(void)
+{
+    if (page_pool.base == 0)
+    {
+        return 0;
+    }
+
+    for (unsigned slot = 0; slot < MEMORY_POOL_PAGES; ++slot)
+    {
+        uint8_t mask = (uint8_t)(1u << slot);
+
+        if ((page_pool.allocated & mask) != 0)
+        {
+            continue;
+        }
+
+        page_pool.allocated |= mask;
+        return page_pool.base + (uint64_t)slot * MEMORY_PAGE_SIZE;
+    }
+    return 0;
+}
+
+/* Release an allocated pool page by its physical starting address. */
+int memory_release_page(uint64_t address)
+{
+    if (page_pool.base == 0 || address < page_pool.base)
+    {
+        return 0;
+    }
+
+    uint64_t offset = address - page_pool.base;
+
+    if (offset >= MEMORY_POOL_BYTES || offset % MEMORY_PAGE_SIZE != 0)
+    {
+        return 0;
+    }
+
+    unsigned slot = (unsigned)(offset / MEMORY_PAGE_SIZE);
+    uint8_t mask = (uint8_t)(1u << slot);
+
+    if ((page_pool.allocated & mask) == 0)
+    {
+        return 0;
+    }
+
+    page_pool.allocated &= (uint8_t)~mask;
+    return 1;
+}
+
+/* Check that the first two allocated pool pages hold independent bytes. */
+int memory_check_page_writes(void)
+{
+    const struct limine_hhdm_response *map = hhdm_request.response;
+
+    if (map == 0 || page_pool.base == 0 ||
+        (page_pool.allocated & 0x03u) != 0x03u)
+    {
+        return 0;
+    }
+
+    uint64_t second_phys = page_pool.base + MEMORY_PAGE_SIZE;
+    volatile uint8_t *first =
+        (volatile uint8_t *)(uintptr_t)(map->offset + page_pool.base);
+    volatile uint8_t *second =
+        (volatile uint8_t *)(uintptr_t)(map->offset + second_phys);
+
+    uint8_t saved_first = *first;
+    uint8_t saved_second = *second;
+
+    *first = 0x5a;
+    *second = 0xa5;
+
+    uint8_t observed_first = *first;
+    uint8_t observed_second = *second;
+
+    *first = saved_first;
+    *second = saved_second;
+
+    return observed_first == 0x5a && observed_second == 0xa5;
 }
 
 /* Count usable bytes and whole candidate pages in the boot map. */
