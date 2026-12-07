@@ -70,6 +70,25 @@ ELF SHA-256  1139adda83e5aab7280beccf97fd29f23066b41d2f2cfac4ef23cf92f3beb7a0
 KERNEL 20 KIB STACK 64 KIB CORE 84 KIB FRAMEBUFFER 4096000 BYTES
 ```
 
+## Run the Fundamentum memory diagnostic
+
+After preparing the same macOS tools and firmware, run:
+
+```zsh
+make run-64m-memmap
+```
+
+This target boots a separate memory-map build in 64 MiB QEMU. At the
+OPUS prompt, `VERSION` identifies the build and `MEMORY` shows the map
+inventory and pool state. `MAP <index>` inspects one range. In Fundamentum
+0.02.2, `ALLOC` claims a page, `PAGECHECK` checks independent writes when
+the first two pool slots are allocated, and `FREE <address>` releases a
+page by the decimal physical address printed by `ALLOC`.
+
+With the default build directory, identify this diagnostic ELF with
+`shasum -a 256 build/memmap/opus.elf`. Each fresh boot starts a new pool.
+Use `make run-64m` for the ordinary shell.
+
 ## Refresh an existing T440p test USB
 
 Use the dedicated USB already prepared with stock Limine 12.11.2 and its
