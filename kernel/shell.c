@@ -187,7 +187,7 @@ static void reply_to_number(char output[], const char args[],
 
     if (*args == '\0')
     {
-        (void)append_text(output, "USAGE: MAP <INDEX>");
+        (void)append_text(output, usage);
         return;
     }
 
@@ -195,7 +195,7 @@ static void reply_to_number(char output[], const char args[],
     {
         if (*args < '0' || *args > '9')
         {
-            (void)append_text(output, "USAGE: MAP <INDEX>");
+            (void)append_text(output, usage);
             return;
         }
 
@@ -203,7 +203,7 @@ static void reply_to_number(char output[], const char args[],
 
         if (value > (UINT64_MAX - digit) / 10)
         {
-            (void)append_text(output, "MAP INDEX OUT OF RANGE");
+            (void)append_text(output, overflow);
             return;
         }
 
@@ -316,7 +316,7 @@ void shell_run_once(unsigned prompt_x)
             {
                 static const char help_list[] = "COMMANDS HELP VERSION MEMORY"
 #ifdef OPUS_TEST_MEMMAP
-                " MAP ALLOC PAGECHECK"
+                " MAP ALLOC FREE PAGECHECK"
 #endif
                 ;
                 reply = help_list;
