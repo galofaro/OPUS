@@ -22,7 +22,6 @@ static volatile struct limine_stack_size_request stack_size_request = {
     .stack_size = KERNEL_STACK_SIZE,
 };
 
-#ifdef OPUS_TEST_MEMMAP
 /* Each set bit marks one allocated page in the eight-page pool. */
 static struct
 {
@@ -39,6 +38,7 @@ static volatile struct limine_memmap_request memmap_request =
     .response = 0,
 };
 
+#ifdef OPUS_TEST_MEMMAP
 /* Ask Limine for the direct-map offset used to access physical RAM. */
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_hhdm_request hhdm_request = 
@@ -53,7 +53,6 @@ static volatile struct limine_hhdm_request hhdm_request =
 /* Check the boot responses required by this build. */
 int memory_init(void)
 {
-#ifdef OPUS_TEST_MEMMAP
     const struct limine_memmap_response *map = memmap_request.response;
 
     if (map == 0 || map->entry_count == 0 || map->entries == 0)
@@ -65,12 +64,9 @@ int memory_init(void)
     {
         (void)memory_find_pool_base(&page_pool.base);
     }
-#endif
-
     return stack_size_request.response != 0;
 }
 
-#ifdef OPUS_TEST_MEMMAP
 /* Return the number of ranges in Limine's validated map response. */
 uint64_t memory_map_entry_count(void)
 {
@@ -143,6 +139,7 @@ int memory_find_pool_base(uint64_t *result)
     return 0;
 }
 
+#ifdef OPUS_TEST_MEMMAP
 /* Report the selected pool's physical base and number of free pages. */
 int memory_read_pool_status(struct memory_pool_status *result)
 {
@@ -167,6 +164,7 @@ int memory_read_pool_status(struct memory_pool_status *result)
     result->free_pages = free_pages;
     return 1;
 }
+#endif
 
 /* Claim the first free pool page, returning its physical address or zero. */
 uint64_t memory_allocate_page(void)
@@ -218,6 +216,7 @@ int memory_release_page(uint64_t address)
     return 1;
 }
 
+#ifdef OPUS_TEST_MEMMAP
 /* Check that the first two allocated pool pages hold independent bytes. */
 int memory_check_page_writes(void)
 {
@@ -310,4 +309,22 @@ uint64_t memory_kernel_bytes(void)
 uint64_t memory_stack_bytes(void)
 {
     return KERNEL_STACK_SIZE;
+}
+
+/* Return the number of bytes currently allocated from the pool. */
+uint64_t memory_allocated_bytes(void)
+{
+    unsigned allocated_pages = 0;
+
+    for (unsigned slot = 0; slot < MEMORY_POOL_PAGES; ++slot)
+    {
+        unsigned mask = 1u << slot;
+
+        if ((page_pool.allocated & mask) != 0)
+        {
+            ++allocated_pages;
+        }
+    }
+
+    return (uint64_t)allocated_pages * MEMORY_PAGE_SIZE;
 }

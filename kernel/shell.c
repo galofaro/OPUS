@@ -9,14 +9,16 @@ enum
 	PROMPT_Y = 16,
 	ROW_STEP = 24,
 	COMMAND_BUFFER_SIZE = 32,
+    MEMORY_BASE_REPLY_SIZE = 144 + 2 * 20
+        + (sizeof("\nALLOCATED:  KIB TOTAL:  KIB") - 1),
 #ifdef OPUS_TEST_MEMMAP
-    MEMORY_REPLY_SIZE = 144 + 5 * 20 
+    MEMORY_REPLY_SIZE = MEMORY_BASE_REPLY_SIZE + 5 * 20
         + (sizeof(" MAP ENTRIES: USABLE: KIB" 
                    " ENTRY 0 BASE: LENGTH: TYPE: " ) - 1)
         + 20 + (sizeof(" CANDIDATE PAGES: ") -1)
         + (sizeof("\nPOOL BASE: FREE: ") - 1) + 20 + 1,
 #else
-    MEMORY_REPLY_SIZE = 144,
+    MEMORY_REPLY_SIZE = MEMORY_BASE_REPLY_SIZE,
 #endif
     BYTES_PER_KIB = 1024
 };
@@ -226,12 +228,14 @@ static void reply_to_number(char output[], const char args[],
 }
 #endif
 
-/*Format the separately counted kernel, stack, and core sizes. */
+/* Format core, framebuffer, and allocated memory accounting. */
 static void format_memory_reply(char output[])
 {
     uint64_t kernel_kib = memory_kernel_bytes() / BYTES_PER_KIB;
     uint64_t stack_kib = memory_stack_bytes() / BYTES_PER_KIB;
     uint64_t core_kib = kernel_kib + stack_kib;
+    uint64_t allocated_kib = memory_allocated_bytes() / BYTES_PER_KIB;
+    uint64_t total_kib = core_kib + allocated_kib;
     char *end = output;
 
     end = append_text(end, "KERNEL: ");
@@ -243,6 +247,11 @@ static void format_memory_reply(char output[])
     end = append_text(end, " KIB\nFRAMEBUFFER: ");
     end = append_unsigned_decimal(end, display_framebuffer_bytes());
     end = append_text(end, " BYTES");
+    end = append_text(end, "\nALLOCATED: ");
+    end = append_unsigned_decimal(end, allocated_kib);
+    end = append_text(end, " KIB TOTAL: ");
+    end = append_unsigned_decimal(end, total_kib);
+    end = append_text(end, " KIB");
 #ifdef OPUS_TEST_MEMMAP
     struct memory_inventory inventory;
 
