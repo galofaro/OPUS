@@ -89,6 +89,39 @@ With the default build directory, identify this diagnostic ELF with
 `shasum -a 256 build/memmap/opus.elf`. Each fresh boot starts a new pool.
 Use `make run-64m` for the ordinary shell.
 
+### Check Fundamentum 0.02.2 in 64 MiB QEMU
+
+Both builds report `CORE` as the page-rounded kernel plus reserved stack.
+`TOTAL` adds 4 KiB per allocated page. The kernel already includes the
+allocator's records. The framebuffer is reported separately.
+
+On a fresh diagnostic boot, check the following responses before claiming
+any pages. The overflow input is one greater than the largest unsigned
+64-bit value.
+
+| Input | Expected response |
+| --- | --- |
+| `HELP` | `COMMANDS HELP VERSION MEMORY MAP ALLOC FREE PAGECHECK` |
+| `MAP` or `MAP ABC` | `USAGE: MAP <INDEX>` |
+| `FREE` or `FREE ABC` | `USAGE: FREE <ADDRESS>` |
+| `MAP 18446744073709551616` | `MAP INDEX OUT OF RANGE` |
+| `FREE 18446744073709551616` | `INVALID PAGE ADDRESS` |
+| `MAP 0` | First entry with base, length and type |
+
+Run `MEMORY`, then `ALLOC` and `MEMORY` again. Expect eight free pages
+to become seven and the total to rise by 4 KiB. Enter `FREE` followed
+by a space and the decimal address returned by `ALLOC`. Check that
+`MEMORY` returns to the initial counts.
+
+Quit QEMU and run `make run-64m`. Check startup, `VERSION`, `HELP` and
+`MEMORY`. Only `HELP VERSION MEMORY` should appear in the command list.
+Try `MAP 0`, `ALLOC`, `FREE 4096` and `PAGECHECK`. Each should return
+`UNKNOWN COMMAND`. Check that `VERSION` still works.
+
+On December 10, 2026, both configurations passed at `31d0677`.
+The ordinary core was 84 KiB and the diagnostic core was 88 KiB.
+Both reported a 4,096,000-byte framebuffer.
+
 ## Refresh an existing T440p test USB
 
 Use the dedicated USB already prepared with stock Limine 12.11.2 and its
