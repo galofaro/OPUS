@@ -46,8 +46,8 @@ static void start_console(void)
 		return;
 	}
 
-#ifdef OPUS_TEST_UD2
     exceptions_init();
+#ifdef OPUS_TEST_UD2
     __asm__ volatile (
         "opus_test_ud2:\n\t"
         "ud2"

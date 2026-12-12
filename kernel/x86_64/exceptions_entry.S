@@ -15,4 +15,22 @@ exceptions_invalid_opcode_entry:
 
 .size exceptions_invalid_opcode_entry, .-exceptions_invalid_opcode_entry
 
+.global exceptions_page_fault_entry
+.type exceptions_page_fault_entry, @function
+
+/* Pass the saved RIP, error code, and fault address to the C reporter. */
+exceptions_page_fault_entry:
+    movq 8(%rsp), %rdi
+    movq (%rsp), %rsi
+    movq %cr2, %rdx
+    cld
+    andq $-16, %rsp
+    call exceptions_report_page_fault
+
+1:
+    hlt
+    jmp 1b
+
+.size exceptions_page_fault_entry, .-exceptions_page_fault_entry
+
 .section .note.GNU-stack,"",@progbits

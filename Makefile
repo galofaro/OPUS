@@ -9,9 +9,12 @@ CFLAGS = --target=x86_64-unknown-none-elf -std=c11 -O2 -Wall -Wextra \
          -ffreestanding -fno-stack-protector -fno-pic -mcmodel=kernel \
          -mno-red-zone -mgeneral-regs-only -fno-asynchronous-unwind-tables
 CFLAGS += -Ikernel -Ivendor/limine-12.11.2/include
+OBJECTS += $(BUILD)/exceptions.o $(BUILD)/exceptions_entry.o
 ifeq ($(OPUS_TEST_UD2), 1)
 CFLAGS += -DOPUS_TEST_UD2
-OBJECTS += $(BUILD)/exceptions.o $(BUILD)/exceptions_entry.o
+endif
+ifeq ($(OPUS_TEST_PF), 1)
+CFLAGS += -DOPUS_TEST_PF
 endif
 ifeq ($(OPUS_TEST_MEMMAP), 1)
 CFLAGS += -DOPUS_TEST_MEMMAP
@@ -36,7 +39,8 @@ $(BUILD)/keyboard.o: kernel/keyboard.c kernel/keyboard.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(BUILD)/shell.o: kernel/shell.c kernel/shell.h kernel/display.h \
-	kernel/keyboard.h kernel/memory.h kernel/version.h Makefile | $(BUILD)
+	kernel/keyboard.h kernel/memory.h kernel/version.h \
+	kernel/x86_64/exceptions.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(BUILD)/memory.o: kernel/memory.c kernel/memory.h \
@@ -103,3 +107,7 @@ run-64m-ud2:
 .PHONY: run-64m-memmap
 run-64m-memmap:
 	$(MAKE) BUILD="$(BUILD)/memmap" OPUS_TEST_MEMMAP=1 OPUS_TEST_UD2=0 run-64m
+
+.PHONY: run-64m-pf
+run-64m-pf:
+	$(MAKE) BUILD="$(BUILD)/pf" OPUS_TEST_PF=1 OPUS_TEST_UD2=0 OPUS_TEST_MEMMAP=0 run-64m

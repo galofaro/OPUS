@@ -19,16 +19,17 @@ enum
 {
     IDT_ENTRY_COUNT = 256,
     INVALID_OPCODE_VECTOR = 6,
+    PAGE_FAULT_VECTOR = 14,
     KERNEL_INTERRUPT_GATE = 0x8e
 };
 
 static struct idt_gate idt[IDT_ENTRY_COUNT];
 
-/* Populate vector 6 with the invalid-opcode handler's entry address. */
-static void set_invalid_opcode_gate(uintptr_t handler_address,
+/* Install a kernel interrupt gate at the given vector. */
+static void set_interrupt_gate(uint64_t vector, uintptr_t handler_address,
                                     uint16_t code_selector)
 {
-    struct idt_gate *gate = &idt[INVALID_OPCODE_VECTOR];
+    struct idt_gate *gate = &idt[vector];
 
     gate->offset_low = (uint16_t)handler_address;
     gate->code_selector = code_selector;
@@ -52,7 +53,10 @@ _Static_assert(sizeof(struct idt_pointer) == 10,
 /* Assembly entry point for the invalid-opcode exception. */
 extern void exceptions_invalid_opcode_entry(void);
 
-/* Install the handler for the invalid-opcode exception. */
+/* Assembly entry point for the page-fault exception. */
+extern void exceptions_page_fault_entry(void);
+
+/* Install the invalid-opcode and page-fault exception gates. */
 void exceptions_init(void)
 {
     uint16_t code_selector;
@@ -63,8 +67,14 @@ void exceptions_init(void)
     };
 
     __asm__ volatile ("movw %%cs, %0" : "=r"(code_selector));
-    set_invalid_opcode_gate((uintptr_t)exceptions_invalid_opcode_entry,
+
+    set_interrupt_gate(INVALID_OPCODE_VECTOR,
+            (uintptr_t)exceptions_invalid_opcode_entry,
             code_selector);
+    set_interrupt_gate(PAGE_FAULT_VECTOR,
+            (uintptr_t)exceptions_page_fault_entry,
+            code_selector);
+
     __asm__ volatile ("lidt %0" : : "m"(pointer) : "memory");
 }
 
@@ -87,20 +97,61 @@ static void draw_fault_line(const char *text, unsigned y)
     }
 }
 
-/* Display the invalid-opcode fault and the RIP saved by the CPU. */
-void exceptions_report_invalid_opcode(uint64_t saved_rip)
+/* Fill 16 digit positions with the hexadecimal representation of value. */
+static void write_hex64(char digits[16], uint64_t value)
 {
     static const char hex[] = "0123456789ABCDEF";
-    char line[] = "RIP 0x0000000000000000";
 
     for (unsigned i = 0; i < 16; ++i)
     {
-        line[sizeof(line) - 2 - i] = hex[saved_rip & 0xf];
-        saved_rip >>= 4;
+        digits[15 - i] = hex[value & 0xf];
+        value >>= 4;
     }
+}
+
+/* Display the invalid-opcode fault and the RIP saved by the CPU. */
+void exceptions_report_invalid_opcode(uint64_t saved_rip)
+{
+    char line[] = "RIP 0x0000000000000000";
+    write_hex64(line + sizeof("RIP 0x") -1, saved_rip);
 
     display_clear_screen();
     draw_fault_line("INVALID OPCODE VECTOR 6", 16);
     draw_fault_line(line, 40);
 
 }
+
+/* Display the page-fault vector, saved RIP, fault address, and error code. */
+void exceptions_report_page_fault(uint64_t saved_rip, uint64_t error_code,
+                                  uint64_t fault_address)
+{
+    char rip_line[] = "RIP 0x0000000000000000";
+    char cr2_line[] = "CR2 0x0000000000000000";
+    char error_line[] = "ERROR 0x0000000000000000";
+
+    write_hex64(rip_line + sizeof("RIP 0x") - 1, saved_rip);
+    write_hex64(cr2_line + sizeof("CR2 0x") - 1, fault_address);
+    write_hex64(error_line + sizeof("ERROR 0x") - 1, error_code);
+
+    display_clear_screen();
+    draw_fault_line("PAGE FAULT VECTOR 14", 16);
+    draw_fault_line(rip_line, 40);
+    draw_fault_line(cr2_line, 64);
+    draw_fault_line(error_line, 88);
+}
+
+#ifdef OPUS_TEST_PF
+/* Read one byte at the candidate address for the page-fault test. */
+void exceptions_test_page_fault(void)
+{
+    const uintptr_t address = UINT64_C(0xffffc00000000000);
+
+    __asm__ volatile (
+        "opus_test_pf_read:\n\t"
+        "movb (%0), %%al"
+        :
+        : "r"(address)
+        : "rax", "memory"
+    );
+}
+#endif

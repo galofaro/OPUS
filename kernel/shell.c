@@ -3,6 +3,7 @@
 #include "keyboard.h"
 #include "version.h"
 #include "memory.h"
+#include "x86_64/exceptions.h"
 
 enum
 {
@@ -318,6 +319,9 @@ void shell_run_once(unsigned prompt_x)
 #ifdef OPUS_TEST_MEMMAP
                 " MAP ALLOC FREE PAGECHECK"
 #endif
+#ifdef OPUS_TEST_PF
+                " PFTEST"
+#endif
                 ;
                 reply = help_list;
             }
@@ -330,6 +334,13 @@ void shell_run_once(unsigned prompt_x)
                 format_memory_reply(memory_reply);
                 reply = memory_reply;
             }
+#ifdef OPUS_TEST_PF
+            else if (command_equals(command, "PFTEST"))
+            {
+                exceptions_test_page_fault();
+                reply = "PFTEST READ SUCCEEDED";
+            }
+#endif
 #ifdef OPUS_TEST_MEMMAP
             else if (command_equals(command, "PAGECHECK"))
             {

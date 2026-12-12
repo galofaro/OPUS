@@ -16,11 +16,16 @@ Genesis established the keyboard-driven shell and closed at `0.01.3` on the
 ThinkPad T440p. Fundamentum builds on that shell to give the kernel control
 over physical memory.
 
-The `0.02.1` memory inventory ran in 64 MiB QEMU and on the T440p. In
-`0.02.2`, the kernel allocated two pages from an eight-page test pool in
-QEMU, verified independent writes to both, and released them back to the
-pool. The next check is how the allocator handles exhaustion and invalid
-releases.
+The `0.02.1` memory inventory ran in 64 MiB QEMU and on the T440p.
+In 64 MiB QEMU, `0.02.2` passed checks for independent page writes,
+pool exhaustion, invalid releases and page reuse. The shell's `MEMORY`
+command tracks live allocations as pages are claimed and released.
+
+In the F3-PF diagnostic, a kernel read from an unmapped address raised
+a page fault (vector 14) in 64 MiB QEMU. The saved instruction pointer
+matched the labeled read, and the reported fault address matched the
+address the kernel tried to read. Next is F3-GP, a separate QEMU check
+for a general-protection fault (vector 13).
 
 ## Development
 
