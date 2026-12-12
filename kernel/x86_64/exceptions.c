@@ -19,6 +19,7 @@ enum
 {
     IDT_ENTRY_COUNT = 256,
     INVALID_OPCODE_VECTOR = 6,
+    GENERAL_PROTECTION_VECTOR = 13,
     PAGE_FAULT_VECTOR = 14,
     KERNEL_INTERRUPT_GATE = 0x8e
 };
@@ -53,10 +54,13 @@ _Static_assert(sizeof(struct idt_pointer) == 10,
 /* Assembly entry point for the invalid-opcode exception. */
 extern void exceptions_invalid_opcode_entry(void);
 
+/* Assembly entry point for the general-protection exception. */
+extern void exceptions_general_protection_entry(void);
+
 /* Assembly entry point for the page-fault exception. */
 extern void exceptions_page_fault_entry(void);
 
-/* Install the invalid-opcode and page-fault exception gates. */
+/* Install the invalid-opcode, general-protection, and page-fault gates. */
 void exceptions_init(void)
 {
     uint16_t code_selector;
@@ -70,6 +74,9 @@ void exceptions_init(void)
 
     set_interrupt_gate(INVALID_OPCODE_VECTOR,
             (uintptr_t)exceptions_invalid_opcode_entry,
+            code_selector);
+    set_interrupt_gate(GENERAL_PROTECTION_VECTOR,
+            (uintptr_t)exceptions_general_protection_entry,
             code_selector);
     set_interrupt_gate(PAGE_FAULT_VECTOR,
             (uintptr_t)exceptions_page_fault_entry,
@@ -121,6 +128,22 @@ void exceptions_report_invalid_opcode(uint64_t saved_rip)
 
 }
 
+/* Display the general-protection fault, saved RIP, and CPU error code. */
+void exceptions_report_general_protection(uint64_t saved_rip,
+                                            uint64_t error_code)
+{
+    char rip_line[] = "RIP 0x0000000000000000";
+    char error_line[] = "ERROR 0x0000000000000000";
+
+    write_hex64(rip_line + sizeof("RIP 0x") - 1, saved_rip);
+    write_hex64(error_line + sizeof("ERROR 0x") -1, error_code);
+
+    display_clear_screen();
+    draw_fault_line("GENERAL PROTECTION FAULT VECTOR 13", 16);
+    draw_fault_line(rip_line, 40);
+    draw_fault_line(error_line, 64);
+}
+
 /* Display the page-fault vector, saved RIP, fault address, and error code. */
 void exceptions_report_page_fault(uint64_t saved_rip, uint64_t error_code,
                                   uint64_t fault_address)
@@ -151,6 +174,22 @@ void exceptions_test_page_fault(void)
         "movb (%0), %%al"
         :
         : "r"(address)
+        : "rax", "memory"
+    );
+}
+#endif
+
+#ifdef OPUS_TEST_GP
+/* Read one byte through a noncanonical address to raise vector 13. */
+void exceptions_test_general_protection(void)
+{
+    const uintptr_t address = UINT64_C(0x8000000000000000);
+
+    __asm__ volatile (
+        "opus_test_gp_read:\n\t"
+        "movb (%0), %%al"
+        :
+        : "c"(address)
         : "rax", "memory"
     );
 }

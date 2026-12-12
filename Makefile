@@ -16,6 +16,9 @@ endif
 ifeq ($(OPUS_TEST_PF), 1)
 CFLAGS += -DOPUS_TEST_PF
 endif
+ifeq ($(OPUS_TEST_GP), 1)
+CFLAGS += -DOPUS_TEST_GP
+endif
 ifeq ($(OPUS_TEST_MEMMAP), 1)
 CFLAGS += -DOPUS_TEST_MEMMAP
 endif
@@ -111,3 +114,7 @@ run-64m-memmap:
 .PHONY: run-64m-pf
 run-64m-pf:
 	$(MAKE) BUILD="$(BUILD)/pf" OPUS_TEST_PF=1 OPUS_TEST_UD2=0 OPUS_TEST_MEMMAP=0 run-64m
+
+.PHONY: run-64m-gp
+run-64m-gp:
+	$(MAKE) BUILD="$(BUILD)/gp" OPUS_TEST_GP=1 OPUS_TEST_PF=0 OPUS_TEST_UD2=0 OPUS_TEST_MEMMAP=0 run-64m

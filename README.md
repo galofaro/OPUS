@@ -24,8 +24,14 @@ command tracks live allocations as pages are claimed and released.
 In the F3-PF diagnostic, a kernel read from an unmapped address raised
 a page fault (vector 14) in 64 MiB QEMU. The saved instruction pointer
 matched the labeled read, and the reported fault address matched the
-address the kernel tried to read. Next is F3-GP, a separate QEMU check
-for a general-protection fault (vector 13).
+address the kernel tried to read.
+
+F3-GP passed in a separate 64 MiB QEMU test. A kernel read from a
+noncanonical address raised a general-protection fault (vector 13) with
+the expected error code of zero. The saved instruction pointer matched
+the labeled read. The next task, F3a, is to map an owned physical page
+at a spare virtual address, read back a test pattern, then unmap it and
+release the page.
 
 ## Development
 

@@ -322,6 +322,9 @@ void shell_run_once(unsigned prompt_x)
 #ifdef OPUS_TEST_PF
                 " PFTEST"
 #endif
+#ifdef OPUS_TEST_GP
+                " GPTEST"
+#endif
                 ;
                 reply = help_list;
             }
@@ -339,6 +342,13 @@ void shell_run_once(unsigned prompt_x)
             {
                 exceptions_test_page_fault();
                 reply = "PFTEST READ SUCCEEDED";
+            }
+#endif
+#ifdef OPUS_TEST_GP
+            else if (command_equals(command, "GPTEST"))
+            {
+                exceptions_test_general_protection();
+                reply = "GPTEST READ SUCCEEDED";
             }
 #endif
 #ifdef OPUS_TEST_MEMMAP
