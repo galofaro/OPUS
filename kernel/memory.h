@@ -48,6 +48,11 @@ uint64_t memory_allocate_page(void);
 /* Release an allocated pool page by its physical starting address. */
 int memory_release_page(uint64_t address);
 
+#ifdef OPUS_TEST_PAGING
+/* Copy Limine's direct-map offset into the caller's result. */
+int memory_read_direct_map_offset(uint64_t *result);
+#endif
+
 #ifdef OPUS_TEST_MEMMAP
 /* Check that the first two allocated pool pages hold independent bytes. */
 int memory_check_page_writes(void);

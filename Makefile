@@ -19,6 +19,10 @@ endif
 ifeq ($(OPUS_TEST_GP), 1)
 CFLAGS += -DOPUS_TEST_GP
 endif
+ifeq ($(OPUS_TEST_PAGING), 1)
+CFLAGS += -DOPUS_TEST_PAGING
+OBJECTS += $(BUILD)/paging.o
+endif
 ifeq ($(OPUS_TEST_MEMMAP), 1)
 CFLAGS += -DOPUS_TEST_MEMMAP
 endif
@@ -43,11 +47,15 @@ $(BUILD)/keyboard.o: kernel/keyboard.c kernel/keyboard.h Makefile | $(BUILD)
 
 $(BUILD)/shell.o: kernel/shell.c kernel/shell.h kernel/display.h \
 	kernel/keyboard.h kernel/memory.h kernel/version.h \
-	kernel/x86_64/exceptions.h Makefile | $(BUILD)
+	kernel/x86_64/exceptions.h kernel/x86_64/paging.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(BUILD)/memory.o: kernel/memory.c kernel/memory.h \
 	vendor/limine-12.11.2/include/limine.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+
+$(BUILD)/paging.o: kernel/x86_64/paging.c kernel/x86_64/paging.h \
+	kernel/memory.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(BUILD)/exceptions.o: kernel/x86_64/exceptions.c kernel/x86_64/exceptions.h \
@@ -118,3 +126,7 @@ run-64m-pf:
 .PHONY: run-64m-gp
 run-64m-gp:
 	$(MAKE) BUILD="$(BUILD)/gp" OPUS_TEST_GP=1 OPUS_TEST_PF=0 OPUS_TEST_UD2=0 OPUS_TEST_MEMMAP=0 run-64m
+
+.PHONY: run-64m-paging
+run-64m-paging:
+	$(MAKE) BUILD="$(BUILD)/paging" OPUS_TEST_PAGING=1 run-64m

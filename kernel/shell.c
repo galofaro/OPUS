@@ -4,6 +4,7 @@
 #include "version.h"
 #include "memory.h"
 #include "x86_64/exceptions.h"
+#include "x86_64/paging.h"
 
 enum
 {
@@ -101,6 +102,55 @@ static char *append_unsigned_decimal(char output[], uint64_t value)
     *output = '\0';
     return output;
 }
+
+#ifdef OPUS_TEST_PAGING
+/* Report the raw PML4 entry for the F3a test address. */
+static const char *reply_to_root_entry(char output[])
+{
+    uint64_t entry;
+
+    if (!paging_read_test_root_entry(&entry))
+    {
+        return "PML4 ENTRY UNAVAILABLE";
+    }
+
+    char *end = append_text(output, "PML4 ENTRY ");
+    (void)append_unsigned_decimal(end, entry);
+    return output;
+}
+
+/* Map the F3a test page and report its data frame's physical address. */
+static const char *reply_to_map_test(char output[])
+{
+    uint64_t data_phys = paging_map_test_page();
+
+    if (data_phys == 0)
+    {
+        return "MAPTEST FAILED";
+    }
+
+    char *end = append_text(output, "DATA FRAME PHYS ");
+    (void)append_unsigned_decimal(end, data_phys);
+    return output;
+}
+
+/* Report whether the test mapping and its frames were released. */
+static const char *reply_to_unmap_test(void)
+{
+    switch (paging_unmap_test_page())
+    {
+        case PAGING_UNMAP_OK:
+            return "TEST PAGE UNMAPPED AND FRAMES RELEASED";
+        case PAGING_UNMAP_INACTIVE:
+            return "NO TEST FRAMES HELD";
+        case PAGING_UNMAP_ROOT_CHANGED:
+            return "DETACH FAILED - FRAMES RETAINED";
+        case PAGING_UNMAP_RELEASE_FAILED:
+            return "FRAME RELEASE INCOMPLETE";
+    }
+    return "UNMAPTEST FAILED";
+}
+#endif
 
 #ifdef OPUS_TEST_MEMMAP
 /* Append the selected memory map entry or explain why it cannot be read. */
@@ -325,6 +375,9 @@ void shell_run_once(unsigned prompt_x)
 #ifdef OPUS_TEST_GP
                 " GPTEST"
 #endif
+#ifdef OPUS_TEST_PAGING
+                " ROOTENTRY MAPTEST PATTERN UNMAPTEST"
+#endif
                 ;
                 reply = help_list;
             }
@@ -337,6 +390,26 @@ void shell_run_once(unsigned prompt_x)
                 format_memory_reply(memory_reply);
                 reply = memory_reply;
             }
+#ifdef OPUS_TEST_PAGING
+            else if (command_equals(command, "ROOTENTRY"))
+            {
+                reply = reply_to_root_entry(memory_reply);
+            }
+            else if (command_equals(command, "MAPTEST"))
+            {
+                reply = reply_to_map_test(memory_reply);
+            }
+            else if (command_equals(command, "PATTERN"))
+            {
+                reply = paging_check_test_pattern()
+                    ? "PATTERN VERIFIED"
+                    : "PATTERN UNVERIFIED";
+            }
+            else if (command_equals(command, "UNMAPTEST"))
+            {
+                reply = reply_to_unmap_test();
+            }
+#endif
 #ifdef OPUS_TEST_PF
             else if (command_equals(command, "PFTEST"))
             {

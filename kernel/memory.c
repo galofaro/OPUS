@@ -38,7 +38,7 @@ static volatile struct limine_memmap_request memmap_request =
     .response = 0,
 };
 
-#ifdef OPUS_TEST_MEMMAP
+#if defined(OPUS_TEST_MEMMAP) || defined(OPUS_TEST_PAGING)
 /* Ask Limine for the direct-map offset used to access physical RAM. */
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_hhdm_request hhdm_request = 
@@ -47,7 +47,22 @@ static volatile struct limine_hhdm_request hhdm_request =
     .revision = 0,
     .response = 0,
 };
+#endif
 
+#ifdef OPUS_TEST_PAGING
+/* Copy Limine's direct-map offset into the caller's result. */
+int memory_read_direct_map_offset(uint64_t *result)
+{
+    const struct limine_hhdm_response *response = hhdm_request.response;
+
+    if (result == 0 || response == 0)
+    {
+        return 0;
+    }
+
+    *result = response->offset;
+    return 1;
+}
 #endif
 
 /* Check the boot responses required by this build. */
