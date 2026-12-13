@@ -25,6 +25,7 @@ OBJECTS += $(BUILD)/paging.o
 endif
 ifeq ($(OPUS_TEST_MEMMAP), 1)
 CFLAGS += -DOPUS_TEST_MEMMAP
+OBJECTS += $(BUILD)/memory_checks.o
 endif
 
 .PHONY: all inspect
@@ -52,6 +53,10 @@ $(BUILD)/shell.o: kernel/shell.c kernel/shell.h kernel/display.h \
 
 $(BUILD)/memory.o: kernel/memory.c kernel/memory.h \
 	vendor/limine-12.11.2/include/limine.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+
+$(BUILD)/memory_checks.o: kernel/memory_checks.c kernel/memory.h \
+	Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(BUILD)/paging.o: kernel/x86_64/paging.c kernel/x86_64/paging.h \
