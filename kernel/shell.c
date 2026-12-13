@@ -341,6 +341,116 @@ static void format_memory_reply(char output[])
 #endif
 }
 
+/* Run one shell command and return the reply to display. */
+static const char *run_command(const char command[], char memory_reply[],
+                               unsigned columns)
+{
+    const char *reply = command;
+
+    if (command_equals(command, "HELP"))
+    {
+        static const char help_list[] = "COMMANDS HELP VERSION MEMORY"
+#ifdef OPUS_TEST_MEMMAP
+        " MAP ALLOC FREE PAGECHECK OBJECTCHECK"
+#endif
+#ifdef OPUS_TEST_PF
+        " PFTEST"
+#endif
+#ifdef OPUS_TEST_GP
+        " GPTEST"
+#endif
+#ifdef OPUS_TEST_PAGING
+        " ROOTENTRY MAPTEST PATTERN UNMAPTEST"
+#endif
+        ;
+        reply = help_list;
+    }
+    else if (command_equals(command, "VERSION"))
+    {
+        reply = OPUS_VERSION_BANNER;
+    }
+    else if (command_equals(command, "MEMORY"))
+    {
+        format_memory_reply(memory_reply);
+        reply = memory_reply;
+    }
+#ifdef OPUS_TEST_PAGING
+    else if (command_equals(command, "ROOTENTRY"))
+    {
+        reply = reply_to_root_entry(memory_reply);
+    }
+    else if (command_equals(command, "MAPTEST"))
+    {
+        reply = reply_to_map_test(memory_reply);
+    }
+    else if (command_equals(command, "PATTERN"))
+    {
+        reply = paging_check_test_pattern()
+            ? "PATTERN VERIFIED"
+            : "PATTERN UNVERIFIED";
+    }
+    else if (command_equals(command, "UNMAPTEST"))
+    {
+        reply = reply_to_unmap_test();
+    }
+#endif
+#ifdef OPUS_TEST_PF
+    else if (command_equals(command, "PFTEST"))
+    {
+        exceptions_test_page_fault();
+        reply = "PFTEST READ SUCCEEDED";
+    }
+#endif
+#ifdef OPUS_TEST_GP
+    else if (command_equals(command, "GPTEST"))
+    {
+        exceptions_test_general_protection();
+        reply = "GPTEST READ SUCCEEDED";
+    }
+#endif
+#ifdef OPUS_TEST_MEMMAP
+    else if (command_equals(command, "PAGECHECK"))
+    {
+        reply = memory_check_page_writes()
+            ? "PAGE WRITES VERIFIED"
+            : "PAGE WRITES UNVERIFIED";
+    }
+    else if (command_equals(command, "OBJECTCHECK"))
+    {
+        reply = memory_check_objects()
+            ? "OBJECTS VERIFIED"
+            : "OBJECTS UNVERIFIED";
+    }
+    else if (command_equals(command, "ALLOC"))
+    {
+        reply_to_alloc(memory_reply);
+        reply = memory_reply;
+    }
+    else if (is_map_command(command))
+    {
+        reply_to_number(memory_reply, command + 3, MAP_INDEX);
+        reply = memory_reply;
+    }
+    else if (is_free_command(command))
+    {
+        reply_to_number(memory_reply, command + 4, FREE_ADDRESS);
+        reply = memory_reply;
+    }
+#endif
+    else if (command[0] != '\0')
+    {
+        static const char unknown[] = "UNKNOWN COMMAND";
+
+        reply = "X";
+        if (columns >= sizeof(unknown) - 1)
+        {
+            reply = unknown;
+        }
+    }
+
+    return reply;
+}
+
 void shell_run_once(unsigned prompt_x)
 {
     unsigned prompt_y = PROMPT_Y;
@@ -361,108 +471,7 @@ void shell_run_once(unsigned prompt_x)
 
 		if (ch == '\n')
 		{
-            const char *reply = command;
-
-            if (command_equals(command, "HELP"))
-            {
-                static const char help_list[] = "COMMANDS HELP VERSION MEMORY"
-#ifdef OPUS_TEST_MEMMAP
-                " MAP ALLOC FREE PAGECHECK OBJECTCHECK"
-#endif
-#ifdef OPUS_TEST_PF
-                " PFTEST"
-#endif
-#ifdef OPUS_TEST_GP
-                " GPTEST"
-#endif
-#ifdef OPUS_TEST_PAGING
-                " ROOTENTRY MAPTEST PATTERN UNMAPTEST"
-#endif
-                ;
-                reply = help_list;
-            }
-            else if (command_equals(command, "VERSION"))
-            {
-                reply = OPUS_VERSION_BANNER;
-            }
-            else if (command_equals(command, "MEMORY"))
-            {
-                format_memory_reply(memory_reply);
-                reply = memory_reply;
-            }
-#ifdef OPUS_TEST_PAGING
-            else if (command_equals(command, "ROOTENTRY"))
-            {
-                reply = reply_to_root_entry(memory_reply);
-            }
-            else if (command_equals(command, "MAPTEST"))
-            {
-                reply = reply_to_map_test(memory_reply);
-            }
-            else if (command_equals(command, "PATTERN"))
-            {
-                reply = paging_check_test_pattern()
-                    ? "PATTERN VERIFIED"
-                    : "PATTERN UNVERIFIED";
-            }
-            else if (command_equals(command, "UNMAPTEST"))
-            {
-                reply = reply_to_unmap_test();
-            }
-#endif
-#ifdef OPUS_TEST_PF
-            else if (command_equals(command, "PFTEST"))
-            {
-                exceptions_test_page_fault();
-                reply = "PFTEST READ SUCCEEDED";
-            }
-#endif
-#ifdef OPUS_TEST_GP
-            else if (command_equals(command, "GPTEST"))
-            {
-                exceptions_test_general_protection();
-                reply = "GPTEST READ SUCCEEDED";
-            }
-#endif
-#ifdef OPUS_TEST_MEMMAP
-            else if (command_equals(command, "PAGECHECK"))
-            {
-                reply = memory_check_page_writes()
-                    ? "PAGE WRITES VERIFIED"
-                    : "PAGE WRITES UNVERIFIED";
-            }
-            else if (command_equals(command, "OBJECTCHECK"))
-            {
-                reply = memory_check_objects()
-                    ? "OBJECTS VERIFIED"
-                    : "OBJECTS UNVERIFIED";
-            }
-            else if (command_equals(command, "ALLOC"))
-            {
-                reply_to_alloc(memory_reply);
-                reply = memory_reply;
-            }
-            else if (is_map_command(command))
-            {
-                reply_to_number(memory_reply, command + 3, MAP_INDEX);
-                reply = memory_reply;
-            }
-            else if (is_free_command(command))
-            {
-                reply_to_number(memory_reply, command + 4, FREE_ADDRESS);
-                reply = memory_reply;
-            }
-#endif
-            else if (command[0] != '\0')
-            {
-                static const char unknown[] = "UNKNOWN COMMAND";
-
-                reply = "X";
-                if (columns >= sizeof(unknown) - 1)
-                {
-                    reply = unknown;
-                }
-            }    
+            const char *reply = run_command(command, memory_reply, columns);
 
             unsigned next_y = prompt_y + ROW_STEP;
 
