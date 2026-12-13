@@ -35,9 +35,10 @@ F3a and F3b passed in 64 MiB QEMU on `0.02.2`. The kernel mapped an
 owned physical page, verified a pattern through the new mapping, then
 removed the mapping and released all four frames. The object allocator
 serves requests of 1–32 bytes with 16-byte alignment. Its diagnostic
-verified independent writes and reuse of a released slot. The next task,
-F3c, is to force an allocation failure and verify that the caller reports
-it, live objects stay readable, and memory accounting stays consistent.
+verified independent writes and reuse of a released slot. In F3c, the
+diagnostic filled all 128 slots and reported `OBJECT POOL FULL` on the
+129th request. All objects kept their data. A second run in the same
+64 MiB QEMU boot reused the slots and kept the allocation at one page.
 
 ## Development
 

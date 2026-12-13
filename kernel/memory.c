@@ -182,6 +182,23 @@ int memory_find_pool_base(uint64_t *result)
 }
 
 #ifdef OPUS_TEST_MEMMAP
+/* Count occupied object slots directly from the allocator's bitmap. */
+unsigned memory_live_object_count(void)
+{
+    unsigned count = 0;
+
+    for (unsigned slot = 0; slot < OBJECT_SLOTS_PER_PAGE; ++slot)
+    {
+        unsigned mask = 1u << (slot % 8);
+        if ((object_slots_used[slot / 8] & mask) != 0)
+        {
+            ++count;
+        }
+    }
+
+    return count;
+}
+
 /* Report the selected pool's physical base and number of free pages. */
 int memory_read_pool_status(struct memory_pool_status *result)
 {

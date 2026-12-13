@@ -4,7 +4,10 @@
 enum
 {
     REPLACEMENT_BYTES = 32,
-    EXPECTED_ALIGNMENT = 16
+    EXPECTED_ALIGNMENT = 16,
+    FULL_POOL_SLOTS = 128,
+    FULL_OBJECT_BYTES = 32,
+    BACKING_PAGE_BYTES = 4096
 };
 
 /* Fill the requested bytes of a test object with one pattern. */
@@ -94,6 +97,75 @@ int memory_check_objects(void)
 
     int released_second = memory_release_object(second);
     return reused && released_second;
+}
+
+/* Compare both allocator records with the expected state of one page. */
+static int object_counts_match(unsigned live_slots)
+{
+    return memory_live_object_count() == live_slots &&
+           memory_allocated_bytes() == BACKING_PAGE_BYTES;
+}
+
+/* Try one more valid request while all slots are occupied. */
+static int check_full_pool_request(void)
+{
+    if (!object_counts_match(FULL_POOL_SLOTS))
+    {
+        return 0;
+    }
+
+    uint8_t *extra = memory_allocate_object(FULL_OBJECT_BYTES);
+    int counts_intact = object_counts_match(FULL_POOL_SLOTS);
+    if (extra != 0)
+    {
+        (void)memory_release_object(extra);
+        return 0;
+    }
+
+    return counts_intact;
+}
+
+/* Fill the object pool and verify that one more request fails cleanly. */
+int memory_check_object_exhaustion(void)
+{
+    uint8_t *objects[FULL_POOL_SLOTS];
+    unsigned count = 0;
+
+    if (memory_live_object_count() != 0)
+    {
+        return 0;
+    }
+
+    while (count < FULL_POOL_SLOTS)
+    {
+        objects[count] = memory_allocate_object(FULL_OBJECT_BYTES);
+        if (objects[count] == 0)
+        {
+            break;
+        }
+
+        fill_object_pattern(objects[count], FULL_OBJECT_BYTES, (uint8_t)count);
+        ++count;
+    }
+
+    int passed = count == FULL_POOL_SLOTS && check_full_pool_request();
+    for (unsigned i = 0; i < count; ++i)
+    {
+        if (!object_pattern_matches(objects[i], FULL_OBJECT_BYTES, (uint8_t)i))
+        {
+            passed = 0;
+        }
+    }
+
+    for (unsigned i = 0; i < count; ++i)
+    {
+        if (!memory_release_object(objects[i]))
+        {
+            passed = 0;
+        }
+    }
+
+    return passed && object_counts_match(0);
 }
 
 #endif

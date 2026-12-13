@@ -323,7 +323,7 @@ const char *shell_run_command(const char command[],
     {
         static const char help_list[] = "COMMANDS HELP VERSION MEMORY"
 #ifdef OPUS_TEST_MEMMAP
-        " MAP ALLOC FREE PAGECHECK OBJECTCHECK"
+        " MAP ALLOC FREE PAGECHECK OBJECTCHECK OBJECTFULL"
 #endif
 #ifdef OPUS_TEST_PF
         " PFTEST"
@@ -392,6 +392,12 @@ const char *shell_run_command(const char command[],
         reply = memory_check_objects()
             ? "OBJECTS VERIFIED"
             : "OBJECTS UNVERIFIED";
+    }
+    else if (command_equals(command, "OBJECTFULL"))
+    {
+        reply = memory_check_object_exhaustion()
+            ? "OBJECT POOL FULL"
+            : "OBJECTFULL CHECK FAILED";
     }
     else if (command_equals(command, "ALLOC"))
     {

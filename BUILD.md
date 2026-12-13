@@ -101,7 +101,7 @@ any pages. The overflow input is one greater than the largest unsigned
 
 | Input | Expected response |
 | --- | --- |
-| `HELP` | `COMMANDS HELP VERSION MEMORY MAP ALLOC FREE PAGECHECK OBJECTCHECK` |
+| `HELP` | `COMMANDS HELP VERSION MEMORY MAP ALLOC FREE PAGECHECK OBJECTCHECK OBJECTFULL` |
 | `MAP` or `MAP ABC` | `USAGE: MAP <INDEX>` |
 | `FREE` or `FREE ABC` | `USAGE: FREE <ADDRESS>` |
 | `MAP 18446744073709551616` | `MAP INDEX OUT OF RANGE` |
@@ -118,10 +118,22 @@ the test writes to two aligned objects, frees the first, reuses its
 address for a 32-byte request, and verifies the second object's contents.
 The allocator keeps its 4 KiB backing page for later requests.
 
+For F3c, start a fresh `make run-64m-memmap` boot. Run `VERSION` and
+record the diagnostic ELF hash. Run `OBJECTFULL` twice. Expect
+`OBJECT POOL FULL` each time. The command fills all 128 slots with
+different byte patterns and makes one more 32-byte request. It checks
+for 128 live slots and 4,096 allocated bytes immediately before and
+after that request returns zero. It then reads back every object's
+pattern, releases the objects and checks for zero live slots and one
+retained page. A failed check prints `OBJECTFULL CHECK FAILED`.
+After each run, `MEMORY` should show `ALLOCATED: 4 KIB` and `FREE: 7`.
+
 Quit QEMU and run `make run-64m`. Check startup, `VERSION`, `HELP` and
 `MEMORY`. Only `HELP VERSION MEMORY` should appear in the command list.
-Try `MAP 0`, `ALLOC`, `FREE 4096`, `PAGECHECK` and `OBJECTCHECK`. Each should return
-`UNKNOWN COMMAND`. Check that `VERSION` still works.
+Try `MAP 0`, `ALLOC`, `FREE 4096`, `PAGECHECK`, `OBJECTCHECK` and
+`OBJECTFULL`. Each should return `UNKNOWN COMMAND`. Check that `VERSION`
+still works. Record the ordinary ELF hash with
+`shasum -a 256 build/opus.elf`.
 
 On December 10, 2026, both configurations passed at `31d0677`.
 The ordinary core was 84 KiB and the diagnostic core was 88 KiB.

@@ -59,6 +59,12 @@ int memory_release_object(void *object);
 int memory_read_direct_map_offset(uint64_t *result);
 
 #ifdef OPUS_TEST_MEMMAP
+/* Count occupied object slots directly from the allocator's bitmap. */
+unsigned memory_live_object_count(void);
+
+/* Fill the object pool and verify that one more request fails cleanly. */
+int memory_check_object_exhaustion(void);
+
 /* Check that two live objects are aligned and hold independent patterns. */
 int memory_check_objects(void);
 /* Check that the first two allocated pool pages hold independent bytes. */
