@@ -44,4 +44,6 @@ Follow the [build guide](BUILD.md) to build the kernel, boot it in
 64 MiB QEMU, and refresh the T440p test USB. See the [C style guide](STYLE.md)
 for coding conventions.
 
+AI tools have assisted with parts of this project.
+
 *Ora et labora — Pray and work.*
