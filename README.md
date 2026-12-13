@@ -29,9 +29,15 @@ address the kernel tried to read.
 F3-GP passed in a separate 64 MiB QEMU test. A kernel read from a
 noncanonical address raised a general-protection fault (vector 13) with
 the expected error code of zero. The saved instruction pointer matched
-the labeled read. The next task, F3a, is to map an owned physical page
-at a spare virtual address, read back a test pattern, then unmap it and
-release the page.
+the labeled read.
+
+F3a and F3b passed in 64 MiB QEMU on `0.02.2`. The kernel mapped an
+owned physical page, verified a pattern through the new mapping, then
+removed the mapping and released all four frames. The object allocator
+serves requests of 1–32 bytes with 16-byte alignment. Its diagnostic
+verified independent writes and reuse of a released slot. The next task,
+F3c, is to force an allocation failure and verify that the caller reports
+it, live objects stay readable, and memory accounting stays consistent.
 
 ## Development
 

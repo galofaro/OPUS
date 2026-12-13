@@ -101,7 +101,7 @@ any pages. The overflow input is one greater than the largest unsigned
 
 | Input | Expected response |
 | --- | --- |
-| `HELP` | `COMMANDS HELP VERSION MEMORY MAP ALLOC FREE PAGECHECK` |
+| `HELP` | `COMMANDS HELP VERSION MEMORY MAP ALLOC FREE PAGECHECK OBJECTCHECK` |
 | `MAP` or `MAP ABC` | `USAGE: MAP <INDEX>` |
 | `FREE` or `FREE ABC` | `USAGE: FREE <ADDRESS>` |
 | `MAP 18446744073709551616` | `MAP INDEX OUT OF RANGE` |
@@ -113,14 +113,59 @@ to become seven and the total to rise by 4 KiB. Enter `FREE` followed
 by a space and the decimal address returned by `ALLOC`. Check that
 `MEMORY` returns to the initial counts.
 
+After the page checks, run `OBJECTCHECK`. Expect `OBJECTS VERIFIED`:
+the test writes to two aligned objects, frees the first, reuses its
+address for a 32-byte request, and verifies the second object's contents.
+The allocator keeps its 4 KiB backing page for later requests.
+
 Quit QEMU and run `make run-64m`. Check startup, `VERSION`, `HELP` and
 `MEMORY`. Only `HELP VERSION MEMORY` should appear in the command list.
-Try `MAP 0`, `ALLOC`, `FREE 4096` and `PAGECHECK`. Each should return
+Try `MAP 0`, `ALLOC`, `FREE 4096`, `PAGECHECK` and `OBJECTCHECK`. Each should return
 `UNKNOWN COMMAND`. Check that `VERSION` still works.
 
 On December 10, 2026, both configurations passed at `31d0677`.
 The ordinary core was 84 KiB and the diagnostic core was 88 KiB.
 Both reported a 4,096,000-byte framebuffer.
+
+On December 13, 2026, the owner verified the shell split at `8627e13`
+with both targets. The ordinary shell listed `HELP VERSION MEMORY`,
+printed its multiline memory report, and returned `UNKNOWN COMMAND` for
+`OBJECTCHECK`. In the diagnostic shell, `MAP 0` printed entry 0 with
+its base, length, and type, and `OBJECTCHECK` returned `OBJECTS VERIFIED`.
+
+## Check the Fundamentum fault reporters in 64 MiB QEMU
+
+Each target uses a separate build directory. Run one at a time and
+enter `quit` in the Terminal's QEMU monitor between boots.
+
+| Target | Trigger | Expected report | ELF directory |
+| --- | --- | --- | --- |
+| `make run-64m-ud2` | Automatic during startup | Vector 6 and saved RIP | `build/ud2` |
+| `make run-64m-pf` | Enter `PFTEST` after the mapping check below | Vector 14, saved RIP, CR2 equal to `0xffffc00000000000`, error zero | `build/pf` |
+| `make run-64m-gp` | Enter `GPTEST` at the OPUS prompt | Vector 13, saved RIP and error zero | `build/gp` |
+
+For the PF test, pause at the OPUS prompt with `stop` in the QEMU
+monitor. Use `info registers` to read RIP and CR3. Use `gva2gpa` on
+that RIP to confirm a live translation, then enter
+`gva2gpa 0xffffc00000000000`. Proceed with `cont` and `PFTEST` when
+the candidate reports `Unmapped` in that boot. The GP test reads from
+the noncanonical address `0x8000000000000000`.
+
+Record the displayed lines and confirm they stay visible after halt. In
+a second host Terminal, identify the ELF and inspect the instruction
+at the test label. For the GP build, run:
+
+```zsh
+shasum -a 256 build/gp/opus.elf
+x86_64-elf-objdump -d build/gp/opus.elf | grep -A1 '<opus_test_gp_read>:'
+```
+
+Compare the displayed RIP with the label address in the same ELF.
+For PF use `build/pf/opus.elf` and `opus_test_pf_read`.
+For UD2 use `build/ud2/opus.elf` and `opus_test_ud2`.
+Finally boot `make run-64m`. Verify three flashes, the ordinary
+`HELP` list, `UNKNOWN COMMAND` for both `PFTEST` and `GPTEST`, and
+a working `VERSION` command.
 
 ## Refresh an existing T440p test USB
 
