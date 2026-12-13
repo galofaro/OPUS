@@ -1,6 +1,7 @@
 #ifndef OPUS_MEMORY_H
 #define OPUS_MEMORY_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /* Initialize memory accounting when the boot request succeeded. */
@@ -48,12 +49,18 @@ uint64_t memory_allocate_page(void);
 /* Release an allocated pool page by its physical starting address. */
 int memory_release_page(uint64_t address);
 
-#ifdef OPUS_TEST_PAGING
+/* Allocate 1 to 32 bytes with 16-byte alignment, or return zero on failure. */
+void *memory_allocate_object(size_t bytes);
+
+/* Release a live object by its starting pointer and return 1 on success. */
+int memory_release_object(void *object);
+
 /* Copy Limine's direct-map offset into the caller's result. */
 int memory_read_direct_map_offset(uint64_t *result);
-#endif
 
 #ifdef OPUS_TEST_MEMMAP
+/* Check that two live objects are aligned and hold independent patterns. */
+int memory_check_objects(void);
 /* Check that the first two allocated pool pages hold independent bytes. */
 int memory_check_page_writes(void);
 

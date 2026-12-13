@@ -367,7 +367,7 @@ void shell_run_once(unsigned prompt_x)
             {
                 static const char help_list[] = "COMMANDS HELP VERSION MEMORY"
 #ifdef OPUS_TEST_MEMMAP
-                " MAP ALLOC FREE PAGECHECK"
+                " MAP ALLOC FREE PAGECHECK OBJECTCHECK"
 #endif
 #ifdef OPUS_TEST_PF
                 " PFTEST"
@@ -430,6 +430,12 @@ void shell_run_once(unsigned prompt_x)
                 reply = memory_check_page_writes()
                     ? "PAGE WRITES VERIFIED"
                     : "PAGE WRITES UNVERIFIED";
+            }
+            else if (command_equals(command, "OBJECTCHECK"))
+            {
+                reply = memory_check_objects()
+                    ? "OBJECTS VERIFIED"
+                    : "OBJECTS UNVERIFIED";
             }
             else if (command_equals(command, "ALLOC"))
             {

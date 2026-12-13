@@ -5,10 +5,17 @@
 enum
 {
     MEMORY_PAGE_SIZE = 4096,
+    OBJECT_SLOT_BYTES = 32,
+    OBJECT_ALIGNMENT = 16,
+    OBJECT_SLOTS_PER_PAGE = MEMORY_PAGE_SIZE / OBJECT_SLOT_BYTES,
+    OBJECT_BITMAP_BYTES = (OBJECT_SLOTS_PER_PAGE + 7) / 8,
     MEMORY_POOL_PAGES = 8,
     MEMORY_POOL_BYTES = MEMORY_POOL_PAGES * MEMORY_PAGE_SIZE,
     KERNEL_STACK_SIZE = 64 * 1024
 };
+
+_Static_assert(OBJECT_SLOT_BYTES % OBJECT_ALIGNMENT == 0,
+        "Object slot size must preserve alignment");
 
 extern char kernel_image_start[];
 extern char kernel_image_end[];
@@ -29,6 +36,30 @@ static struct
     uint8_t allocated;
 } page_pool;
 
+/* Each set bit marks one occupied 32-byte slot in the object page. */
+static uint8_t object_slots_used[OBJECT_BITMAP_BYTES];
+
+/* PHysical address of the object page, or zero before its first claim. */
+static uint64_t object_page_phys;
+
+/* Claim the first free slot, or OBJECT_SLOTS_PER_PAGE if all are used. */
+static unsigned claim_free_object_slot(void)
+{
+    for (unsigned slot = 0; slot < OBJECT_SLOTS_PER_PAGE; ++slot)
+    {
+        unsigned byte_index = slot / 8;
+        unsigned mask = 1u << (slot % 8);
+
+        if ((object_slots_used[byte_index] & mask) == 0)
+        {
+            object_slots_used[byte_index] |= mask;
+            return slot;
+        }
+    }
+
+    return OBJECT_SLOTS_PER_PAGE;
+}
+
 /* Ask Limine for the physical memory ranges used by the F2a inventory. */
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_memmap_request memmap_request = 
@@ -38,7 +69,6 @@ static volatile struct limine_memmap_request memmap_request =
     .response = 0,
 };
 
-#if defined(OPUS_TEST_MEMMAP) || defined(OPUS_TEST_PAGING)
 /* Ask Limine for the direct-map offset used to access physical RAM. */
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_hhdm_request hhdm_request = 
@@ -47,9 +77,7 @@ static volatile struct limine_hhdm_request hhdm_request =
     .revision = 0,
     .response = 0,
 };
-#endif
 
-#ifdef OPUS_TEST_PAGING
 /* Copy Limine's direct-map offset into the caller's result. */
 int memory_read_direct_map_offset(uint64_t *result)
 {
@@ -63,7 +91,6 @@ int memory_read_direct_map_offset(uint64_t *result)
     *result = response->offset;
     return 1;
 }
-#endif
 
 /* Check the boot responses required by this build. */
 int memory_init(void)
@@ -204,10 +231,90 @@ uint64_t memory_allocate_page(void)
     return 0;
 }
 
+/* Get the object page's kernel address, claiming the page on first use. */
+static uint8_t *get_object_page(void)
+{
+    uint64_t offset;
+
+    if (!memory_read_direct_map_offset(&offset))
+    {
+        return 0;
+    }
+
+    if (object_page_phys == 0)
+    {
+        object_page_phys = memory_allocate_page();
+        if (object_page_phys == 0)
+        {
+            return 0;
+        }
+    }
+
+    return (uint8_t *)(uintptr_t)(offset + object_page_phys);
+}
+
+/* Allocate 1 to 32 bytes with 16-byte alignment, or return zero on failure. */
+void *memory_allocate_object(size_t bytes)
+{
+    if (bytes == 0 || bytes > OBJECT_SLOT_BYTES)
+    {
+        return 0;
+    }
+
+    uint8_t *page = get_object_page();
+    if (page == 0)
+    {
+        return 0;
+    }
+
+    unsigned slot = claim_free_object_slot();
+    if (slot == OBJECT_SLOTS_PER_PAGE)
+    {
+        return 0;
+    }
+
+    return page + slot * OBJECT_SLOT_BYTES;
+}
+
+/* Release a live object by its starting pointer and return 1 on success. */
+int memory_release_object(void *object)
+{
+    if (object == 0 || object_page_phys == 0)
+    {
+        return 0;
+    }
+
+    uintptr_t base = (uintptr_t)get_object_page();
+    uintptr_t address = (uintptr_t)object;
+    if (base == 0 || address < base)
+    {
+        return 0;
+    }
+
+    uintptr_t offset = address - base;
+    if (offset >= MEMORY_PAGE_SIZE || offset % OBJECT_SLOT_BYTES != 0)
+    {
+        return 0;
+    }
+
+    unsigned slot = (unsigned)(offset / OBJECT_SLOT_BYTES);
+    unsigned byte_index = slot / 8;
+    uint8_t mask = (uint8_t)(1u << (slot % 8));
+
+    if ((object_slots_used[byte_index] & mask) == 0)
+    {
+        return 0;
+    }
+
+    object_slots_used[byte_index] &= (uint8_t)~mask;
+    return 1;
+}
+
 /* Release an allocated pool page by its physical starting address. */
 int memory_release_page(uint64_t address)
 {
-    if (page_pool.base == 0 || address < page_pool.base)
+    if (page_pool.base == 0 || address < page_pool.base  || 
+        address == object_page_phys)
     {
         return 0;
     }
@@ -232,6 +339,95 @@ int memory_release_page(uint64_t address)
 }
 
 #ifdef OPUS_TEST_MEMMAP
+/* Fill the requested bytes of a test object with one pattern. */
+static void fill_object_pattern(volatile uint8_t *object, size_t bytes,
+                                uint8_t pattern)
+{
+    for (size_t i = 0; i < bytes; ++i)
+    {
+        object[i] = pattern;
+    }
+}
+
+/* Check that every requested byte still holds the expected pattern. */
+static int object_pattern_matches(const volatile uint8_t *object,
+                                  size_t bytes, uint8_t pattern)
+{
+    for (size_t i = 0; i < bytes; ++i)
+    {
+        if (object[i] != pattern)
+        {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+/* Reuse a released slot and verify the neighboring object stays intact. */
+static int check_object_reuse(uintptr_t released_address, uint8_t *second,
+                              size_t second_bytes)
+{
+    uint8_t *replacement = memory_allocate_object(OBJECT_SLOT_BYTES);
+    if (replacement == 0 || replacement == second)
+    {
+        return 0;
+    }
+
+    int passed = (uintptr_t)replacement == released_address;
+    if (passed)
+    {
+        fill_object_pattern(replacement, OBJECT_SLOT_BYTES, 0x3c);
+        passed = object_pattern_matches(replacement, OBJECT_SLOT_BYTES, 0x3c)
+              && object_pattern_matches(second, second_bytes, 0x5a);
+    }
+
+    int released = memory_release_object(replacement);
+    return passed && released;
+}
+
+/* Check that two live objects are aligned and hold independent patterns. */
+int memory_check_objects(void)
+{
+    enum
+    {
+        FIRST_BYTES = 12,
+        SECOND_BYTES = 24
+    };
+
+    uint8_t *first = memory_allocate_object(FIRST_BYTES);
+    if (first == 0)
+    {
+        return 0;
+    }
+
+    uint8_t *second = memory_allocate_object(SECOND_BYTES);
+    if (second == 0 || second == first)
+    {
+        (void)memory_release_object(first);
+        return 0;
+    }
+
+    int passed = (uintptr_t)first % OBJECT_ALIGNMENT == 0 &&
+                 (uintptr_t)second % OBJECT_ALIGNMENT == 0;
+
+    if (passed)
+    {
+        fill_object_pattern(first, FIRST_BYTES, 0xa5);
+        fill_object_pattern(second, SECOND_BYTES, 0x5a);
+        passed = object_pattern_matches(first, FIRST_BYTES, 0xa5) &&
+                 object_pattern_matches(second, SECOND_BYTES, 0x5a);
+    }
+
+    uintptr_t first_address = (uintptr_t)first;
+    int released_first = memory_release_object(first);
+    int reused = passed && released_first &&
+                 check_object_reuse(first_address, second, SECOND_BYTES);
+
+    int released_second = memory_release_object(second);
+    return reused && released_second;
+}
+
 /* Check that the first two allocated pool pages hold independent bytes. */
 int memory_check_page_writes(void)
 {
