@@ -255,6 +255,8 @@ static void format_memory_reply(char output[])
 {
     uint64_t kernel_kib = memory_kernel_bytes() / BYTES_PER_KIB;
     uint64_t stack_kib = memory_stack_bytes() / BYTES_PER_KIB;
+    uint64_t df_stack_kib = exceptions_double_fault_stack_bytes()
+                          / BYTES_PER_KIB;
     uint64_t core_kib = kernel_kib + stack_kib;
     uint64_t allocated_kib = memory_allocated_bytes() / BYTES_PER_KIB;
     uint64_t total_kib = core_kib + allocated_kib;
@@ -266,7 +268,9 @@ static void format_memory_reply(char output[])
     end = append_unsigned_decimal(end, stack_kib);
     end = append_text(end, " KIB CORE: ");
     end = append_unsigned_decimal(end, core_kib);
-    end = append_text(end, " KIB\nFRAMEBUFFER: ");
+    end = append_text(end, " KIB\nDF STACK: ");
+    end = append_unsigned_decimal(end, df_stack_kib);
+    end = append_text(end, " KIB (INCLUDED IN KERNEL)\nFRAMEBUFFER: ");
     end = append_unsigned_decimal(end, display_framebuffer_bytes());
     end = append_text(end, " BYTES");
     end = append_text(end, "\nALLOCATED: ");

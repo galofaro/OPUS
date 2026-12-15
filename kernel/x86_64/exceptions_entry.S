@@ -14,6 +14,19 @@ exceptions_invalid_opcode_entry:
 
 .size exceptions_invalid_opcode_entry, .-exceptions_invalid_opcode_entry
 
+.global exceptions_double_fault_entry
+.type exceptions_double_fault_entry, @function
+
+/* #DF pushes a zero error code above the saved RIP on IST1. */
+exceptions_double_fault_entry:
+    movl $DOUBLE_FAULT_VECTOR, %edi
+    movq 8(%rsp), %rsi
+    movq (%rsp), %rdx
+    xorl %ecx, %ecx
+    jmp .Lreport_and_halt
+
+.size exceptions_double_fault_entry, .-exceptions_double_fault_entry
+
 .global exceptions_general_protection_entry
 .type exceptions_general_protection_entry, @function
 

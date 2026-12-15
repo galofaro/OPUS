@@ -3,12 +3,18 @@
 
 /* Share the IDT vector numbers with the assembly entry points. */
 #define INVALID_OPCODE_VECTOR 6
+#define DOUBLE_FAULT_VECTOR 8
 #define GENERAL_PROTECTION_VECTOR 13
 #define PAGE_FAULT_VECTOR 14
 #define FIRST_EXTERNAL_VECTOR 32
 #define IDT_ENTRY_COUNT 256
 
 #ifndef __ASSEMBLER__
+#include <stdint.h>
+
+/* Return the double-fault stack reservation included in the kernel. */
+uint64_t exceptions_double_fault_stack_bytes(void);
+
 /* Install the supported exception gates and the external vector defaults. */
 void exceptions_init(void);
 

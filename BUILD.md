@@ -145,6 +145,17 @@ printed its multiline memory report, and returned `UNKNOWN COMMAND` for
 `OBJECTCHECK`. In the diagnostic shell, `MAP 0` printed entry 0 with
 its base, length, and type, and `OBJECTCHECK` returned `OBJECTS VERIFIED`.
 
+## Check the emergency stack reservation in Fundamentum 0.02.4
+
+Run `make run-64m` and enter `MEMORY`. Repeat with `make run-64m-memmap`
+on a fresh boot. Both should show `DF STACK: 8 KIB (INCLUDED IN KERNEL)`.
+The 64 KiB `STACK` is the boot stack. Add only `KERNEL` and `STACK` to
+get `CORE`. The emergency stack uses no allocator pages, so expect
+`ALLOCATED: 0 KIB` and, on the memmap boot, `FREE: 8`.
+
+This checks the reservation. A separate double-fault test is still
+pending to verify that the handler runs on the emergency stack.
+
 ## Check the Fundamentum fault reporters in 64 MiB QEMU
 
 Each target uses a separate build directory. Run one at a time and

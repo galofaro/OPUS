@@ -4,6 +4,7 @@
 enum
 {
     SHELL_BASE_REPLY_SIZE = 144 + 2 * 20
+        + 20 + (sizeof("\nDF STACK:  KIB (INCLUDED IN KERNEL)") - 1)
         + (sizeof("\nALLOCATED:  KIB TOTAL:  KIB") - 1),
 #ifdef OPUS_TEST_MEMMAP
     SHELL_REPLY_SIZE = SHELL_BASE_REPLY_SIZE + 5 * 20

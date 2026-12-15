@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include "exceptions.h"
+#include "gdt.h"
 #include "display.h"
 
 struct idt_gate
@@ -22,15 +23,24 @@ enum
 
 static struct idt_gate idt[IDT_ENTRY_COUNT];
 
+/* IST1 starts at the upper end of this downward-growing stack. */
+_Alignas(4096) static uint8_t double_fault_stack[8 * 1024];
+
+/* Return the double-fault stack reservation included in the kernel. */
+uint64_t exceptions_double_fault_stack_bytes(void)
+{
+    return sizeof(double_fault_stack);
+}
+
 /* Install a kernel interrupt gate at the given vector. */
 static void set_interrupt_gate(uint64_t vector, uintptr_t handler_address,
-                                    uint16_t code_selector)
+                               uint16_t code_selector, uint8_t ist)
 {
     struct idt_gate *gate = &idt[vector];
 
     gate->offset_low = (uint16_t)handler_address;
     gate->code_selector = code_selector;
-    gate->ist = 0;
+    gate->ist = ist;
     gate->attributes = KERNEL_INTERRUPT_GATE;
     gate->offset_middle = (uint16_t)(handler_address >> 16);
     gate->offset_high = (uint32_t)(handler_address >> 32);
@@ -49,6 +59,9 @@ _Static_assert(sizeof(struct idt_pointer) == 10,
 
 /* Assembly entry point for the invalid-opcode exception. */
 extern void exceptions_invalid_opcode_entry(void);
+
+/* Assembly entry point for a double fault on the emergency stack. */
+extern void exceptions_double_fault_entry(void);
 
 /* Assembly entry point for the general-protection exception. */
 extern void exceptions_general_protection_entry(void);
@@ -69,22 +82,26 @@ void exceptions_init(void)
         .base = (uintptr_t)idt
     };
 
+    gdt_init((uintptr_t)(double_fault_stack + sizeof(double_fault_stack)));
     __asm__ volatile ("movw %%cs, %0" : "=r"(code_selector));
 
     set_interrupt_gate(INVALID_OPCODE_VECTOR,
             (uintptr_t)exceptions_invalid_opcode_entry,
-            code_selector);
+            code_selector, 0);
+    set_interrupt_gate(DOUBLE_FAULT_VECTOR,
+            (uintptr_t)exceptions_double_fault_entry,
+            code_selector, GDT_DOUBLE_FAULT_IST);
     set_interrupt_gate(GENERAL_PROTECTION_VECTOR,
             (uintptr_t)exceptions_general_protection_entry,
-            code_selector);
+            code_selector, 0);
     set_interrupt_gate(PAGE_FAULT_VECTOR,
             (uintptr_t)exceptions_page_fault_entry,
-            code_selector);
+            code_selector, 0);
 
     for (unsigned i = 0; i < IDT_ENTRY_COUNT - FIRST_EXTERNAL_VECTOR; ++i)
     {
         set_interrupt_gate(FIRST_EXTERNAL_VECTOR + i,
-                           exceptions_external_entries[i], code_selector);
+                           exceptions_external_entries[i], code_selector, 0);
     }
 
     __asm__ volatile ("lidt %0" : : "m"(pointer) : "memory");
@@ -128,6 +145,8 @@ static const char *fault_heading(uint64_t vector)
     {
         case INVALID_OPCODE_VECTOR:
             return "INVALID OPCODE VECTOR 6";
+        case DOUBLE_FAULT_VECTOR:
+            return "DOUBLE FAULT VECTOR 8";
         case GENERAL_PROTECTION_VECTOR:
             return "GENERAL PROTECTION FAULT VECTOR 13";
         case PAGE_FAULT_VECTOR:
@@ -180,7 +199,8 @@ void exceptions_report(uint64_t vector, uint64_t saved_rip,
         error_y = 88;
     }
 
-    if (vector == GENERAL_PROTECTION_VECTOR || vector == PAGE_FAULT_VECTOR)
+    if (vector == DOUBLE_FAULT_VECTOR || vector == GENERAL_PROTECTION_VECTOR ||
+        vector == PAGE_FAULT_VECTOR)
     {
         char error_line[] = "ERROR 0x0000000000000000";
         write_hex64(error_line + sizeof("ERROR 0x") - 1, error_code);

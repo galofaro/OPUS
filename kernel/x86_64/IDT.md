@@ -14,7 +14,7 @@ inclusive. The handler and status columns describe the IDT installed by
 | 5 | BOUND range exceeded (`#BR`) | CPU exception | None | Uninstalled |
 | 6 | Invalid opcode (`#UD`) | CPU exception | `exceptions_invalid_opcode_entry` | Installed |
 | 7 | Device not available (`#NM`) | CPU exception | None | Uninstalled |
-| 8 | Double fault (`#DF`) | CPU exception | None | Uninstalled (planned for F4-DF) |
+| 8 | Double fault (`#DF`) | CPU exception | `exceptions_double_fault_entry` | Installed, IST1 |
 | 9 | Legacy coprocessor segment overrun | Reserved in x86-64 | None | Uninstalled |
 | 10 | Invalid task state segment (`#TS`) | CPU exception | None | Uninstalled |
 | 11 | Segment not present (`#NP`) | CPU exception | None | Uninstalled |
@@ -34,6 +34,13 @@ inclusive. The handler and status columns describe the IDT installed by
 | 30 | Security exception (`#SX` on AMD, reserved on Intel) | CPU exception on AMD | None | Uninstalled |
 | 31 | Reserved | Architecture-reserved | None | Uninstalled |
 | 32–255 | Unassigned device vectors | OS-defined vector | `exceptions_external_entries[vector - 32]` | Installed, report and halt |
+
+## Double fault
+
+Only vector 8 selects IST1. The CPU switches to the 8 KiB emergency
+stack before entering the handler. The handler reports the saved RIP
+and the CPU's zero error code, then halts. A double fault is an abort,
+so the saved RIP may be unreliable.
 
 ## Unexpected external vectors
 
