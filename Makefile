@@ -10,6 +10,9 @@ CFLAGS = --target=x86_64-unknown-none-elf -std=c11 -O2 -Wall -Wextra \
          -mno-red-zone -mgeneral-regs-only -fno-asynchronous-unwind-tables
 CFLAGS += -Ikernel -Ivendor/limine-12.11.2/include
 OBJECTS += $(BUILD)/exceptions.o $(BUILD)/exceptions_entry.o
+ifeq ($(OPUS_TEST_UNEXPECTED), 1)
+CFLAGS += -DOPUS_TEST_UNEXPECTED
+endif
 ifeq ($(OPUS_TEST_UD2), 1)
 CFLAGS += -DOPUS_TEST_UD2
 endif
@@ -71,7 +74,7 @@ $(BUILD)/exceptions.o: kernel/x86_64/exceptions.c kernel/x86_64/exceptions.h \
 	kernel/display.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
-$(BUILD)/exceptions_entry.o: kernel/x86_64/exceptions_entry.S \
+$(BUILD)/exceptions_entry.o: kernel/x86_64/exceptions_entry.S kernel/x86_64/exceptions.h \
 	Makefile | $(BUILD)
 	$(CC) --target=x86_64-unknown-none-elf -c $< -o "$@"
 
@@ -119,6 +122,10 @@ run-64m: $(BUILD)/opus-64m.img
 	    -drive "if=pflash,format=raw,unit=1,snapshot=on,file=$(QEMU_FIRMWARE_DIR)/edk2-i386-vars.fd" \
 	    -drive "format=raw,snapshot=on,file=$<" \
 	    -monitor stdio
+
+.PHONY: run-64m-unexpected
+run-64m-unexpected:
+	$(MAKE) BUILD="$(BUILD)/unexpected" OPUS_TEST_UNEXPECTED=1 run-64m
 
 .PHONY: run-64m-ud2
 run-64m-ud2:

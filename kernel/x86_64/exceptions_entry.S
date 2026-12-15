@@ -1,53 +1,80 @@
+#include "exceptions.h"
+
 .section .text
 .global exceptions_invalid_opcode_entry
 .type exceptions_invalid_opcode_entry, @function
 
-/* Pass the faulting RIP to the C reporter, then halt. */
+/* #UD saves RIP at the top of the stack and supplies no error code. */
 exceptions_invalid_opcode_entry:
-    movq (%rsp), %rdi
-    cld
-    andq $-16, %rsp
-    call exceptions_report_invalid_opcode
-
-1:
-    hlt
-    jmp 1b
+    movl $INVALID_OPCODE_VECTOR, %edi
+    movq (%rsp), %rsi
+    xorl %edx, %edx
+    xorl %ecx, %ecx
+    jmp .Lreport_and_halt
 
 .size exceptions_invalid_opcode_entry, .-exceptions_invalid_opcode_entry
 
 .global exceptions_general_protection_entry
 .type exceptions_general_protection_entry, @function
 
-/* Pass the saved RIP and CPU error code to the C reporter, then halt. */
+/* #GP saves an error code above RIP and supplies no fault address. */
 exceptions_general_protection_entry:
-    movq 8(%rsp), %rdi
-    movq (%rsp), %rsi
-    cld
-    andq $-16, %rsp
-    call exceptions_report_general_protection
-
-1:
-    hlt
-    jmp 1b
+    movl $GENERAL_PROTECTION_VECTOR, %edi
+    movq 8(%rsp), %rsi
+    movq (%rsp), %rdx
+    xorl %ecx, %ecx
+    jmp .Lreport_and_halt
 
 .size exceptions_general_protection_entry, .-exceptions_general_protection_entry
 
 .global exceptions_page_fault_entry
 .type exceptions_page_fault_entry, @function
 
-/* Pass the saved RIP, error code, and fault address to the C reporter. */
+/* #PF also records the faulting address in CR2. */
 exceptions_page_fault_entry:
-    movq 8(%rsp), %rdi
-    movq (%rsp), %rsi
-    movq %cr2, %rdx
+    movq %cr2, %rcx
+    movl $PAGE_FAULT_VECTOR, %edi
+    movq 8(%rsp), %rsi
+    movq (%rsp), %rdx
+
+.size exceptions_page_fault_entry, .-exceptions_page_fault_entry
+
+/* Call C with vector, saved RIP, error code and fault address. */
+.Lreport_and_halt:
     cld
     andq $-16, %rsp
-    call exceptions_report_page_fault
+    call exceptions_report
 
 1:
     hlt
     jmp 1b
 
-.size exceptions_page_fault_entry, .-exceptions_page_fault_entry
+/* Each table entry points to a stub that supplies its own vector number. */
+.section .rodata
+.balign 8
+.global exceptions_external_entries
+.type exceptions_external_entries, @object
+exceptions_external_entries:
+.text
+.set .Lvector, FIRST_EXTERNAL_VECTOR
+.rept IDT_ENTRY_COUNT - FIRST_EXTERNAL_VECTOR
+    .pushsection .rodata
+    .quad 2f
+    .popsection
+2:
+    movl $.Lvector, %edi
+    jmp .Lunexpected_external
+    .set .Lvector, .Lvector + 1
+.endr
+.pushsection .rodata
+.size exceptions_external_entries, .-exceptions_external_entries
+.popsection
+
+/* External interrupts save RIP at the top of the stack. */
+.Lunexpected_external:
+    movq (%rsp), %rsi
+    xorl %edx, %edx
+    xorl %ecx, %ecx
+    jmp .Lreport_and_halt
 
 .section .note.GNU-stack,"",@progbits

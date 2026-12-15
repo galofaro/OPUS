@@ -17,10 +17,6 @@ _Static_assert(sizeof(struct idt_gate) == 16, "IDT gate must be 16 bytes");
 
 enum
 {
-    IDT_ENTRY_COUNT = 256,
-    INVALID_OPCODE_VECTOR = 6,
-    GENERAL_PROTECTION_VECTOR = 13,
-    PAGE_FAULT_VECTOR = 14,
     KERNEL_INTERRUPT_GATE = 0x8e
 };
 
@@ -60,7 +56,10 @@ extern void exceptions_general_protection_entry(void);
 /* Assembly entry point for the page-fault exception. */
 extern void exceptions_page_fault_entry(void);
 
-/* Install the invalid-opcode, general-protection, and page-fault gates. */
+/* Assembly entry addresses in ascending external vector order. */
+extern const uintptr_t exceptions_external_entries[];
+
+/* Install the supported exception gates and the external vector defaults. */
 void exceptions_init(void)
 {
     uint16_t code_selector;
@@ -81,6 +80,12 @@ void exceptions_init(void)
     set_interrupt_gate(PAGE_FAULT_VECTOR,
             (uintptr_t)exceptions_page_fault_entry,
             code_selector);
+
+    for (unsigned i = 0; i < IDT_ENTRY_COUNT - FIRST_EXTERNAL_VECTOR; ++i)
+    {
+        set_interrupt_gate(FIRST_EXTERNAL_VECTOR + i,
+                           exceptions_external_entries[i], code_selector);
+    }
 
     __asm__ volatile ("lidt %0" : : "m"(pointer) : "memory");
 }
@@ -116,51 +121,71 @@ static void write_hex64(char digits[16], uint64_t value)
     }
 }
 
-/* Display the invalid-opcode fault and the RIP saved by the CPU. */
-void exceptions_report_invalid_opcode(uint64_t saved_rip)
+/* Select the heading for the vector supplied by the entry point. */
+static const char *fault_heading(uint64_t vector)
 {
-    char line[] = "RIP 0x0000000000000000";
-    write_hex64(line + sizeof("RIP 0x") -1, saved_rip);
-
-    display_clear_screen();
-    draw_fault_line("INVALID OPCODE VECTOR 6", 16);
-    draw_fault_line(line, 40);
-
+    switch (vector)
+    {
+        case INVALID_OPCODE_VECTOR:
+            return "INVALID OPCODE VECTOR 6";
+        case GENERAL_PROTECTION_VECTOR:
+            return "GENERAL PROTECTION FAULT VECTOR 13";
+        case PAGE_FAULT_VECTOR:
+            return "PAGE FAULT VECTOR 14";
+        default:
+            return "UNKNOWN EXCEPTION";
+    }
 }
 
-/* Display the general-protection fault, saved RIP, and CPU error code. */
-void exceptions_report_general_protection(uint64_t saved_rip,
-                                            uint64_t error_code)
+/* Show the two or three decimal digits of an unassigned external vector. */
+static void draw_external_heading(unsigned vector)
 {
-    char rip_line[] = "RIP 0x0000000000000000";
-    char error_line[] = "ERROR 0x0000000000000000";
+    char line[] = "UNEXPECTED INTERRUPT VECTOR 000";
+    char *digit = line + sizeof("UNEXPECTED INTERRUPT VECTOR ") - 1;
 
-    write_hex64(rip_line + sizeof("RIP 0x") - 1, saved_rip);
-    write_hex64(error_line + sizeof("ERROR 0x") -1, error_code);
-
-    display_clear_screen();
-    draw_fault_line("GENERAL PROTECTION FAULT VECTOR 13", 16);
-    draw_fault_line(rip_line, 40);
-    draw_fault_line(error_line, 64);
+    if (vector >= 100)
+    {
+        *digit++ = '0' + vector / 100;
+    }
+    *digit++ = '0' + vector / 10 % 10;
+    *digit++ = '0' + vector % 10;
+    *digit = '\0';
+    draw_fault_line(line, 16);
 }
 
-/* Display the page-fault vector, saved RIP, fault address, and error code. */
-void exceptions_report_page_fault(uint64_t saved_rip, uint64_t error_code,
-                                  uint64_t fault_address)
+/* Show the saved RIP and any additional fields supplied by the CPU. */
+void exceptions_report(uint64_t vector, uint64_t saved_rip,
+                       uint64_t error_code, uint64_t fault_address)
 {
     char rip_line[] = "RIP 0x0000000000000000";
-    char cr2_line[] = "CR2 0x0000000000000000";
-    char error_line[] = "ERROR 0x0000000000000000";
-
     write_hex64(rip_line + sizeof("RIP 0x") - 1, saved_rip);
-    write_hex64(cr2_line + sizeof("CR2 0x") - 1, fault_address);
-    write_hex64(error_line + sizeof("ERROR 0x") - 1, error_code);
 
     display_clear_screen();
-    draw_fault_line("PAGE FAULT VECTOR 14", 16);
+    if (vector >= FIRST_EXTERNAL_VECTOR && vector < IDT_ENTRY_COUNT)
+    {
+        draw_external_heading(vector);
+    }
+    else
+    {
+        draw_fault_line(fault_heading(vector), 16);
+    }
     draw_fault_line(rip_line, 40);
-    draw_fault_line(cr2_line, 64);
-    draw_fault_line(error_line, 88);
+
+    unsigned error_y = 64;
+    if (vector == PAGE_FAULT_VECTOR)
+    {
+        char cr2_line[] = "CR2 0x0000000000000000";
+        write_hex64(cr2_line + sizeof("CR2 0x") - 1, fault_address);
+        draw_fault_line(cr2_line, 64);
+        error_y = 88;
+    }
+
+    if (vector == GENERAL_PROTECTION_VECTOR || vector == PAGE_FAULT_VECTOR)
+    {
+        char error_line[] = "ERROR 0x0000000000000000";
+        write_hex64(error_line + sizeof("ERROR 0x") - 1, error_code);
+        draw_fault_line(error_line, error_y);
+    }
 }
 
 #ifdef OPUS_TEST_PF

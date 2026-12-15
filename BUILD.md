@@ -155,6 +155,21 @@ enter `quit` in the Terminal's QEMU monitor between boots.
 | `make run-64m-ud2` | Automatic during startup | Vector 6 and saved RIP | `build/ud2` |
 | `make run-64m-pf` | Enter `PFTEST` after the mapping check below | Vector 14, saved RIP, CR2 equal to `0xffffc00000000000`, error zero | `build/pf` |
 | `make run-64m-gp` | Enter `GPTEST` at the OPUS prompt | Vector 13, saved RIP and error zero | `build/gp` |
+| `make run-64m-unexpected` | Automatic software interrupt during startup | Unexpected vector 240 and saved RIP | `build/unexpected` |
+
+For the unexpected vector check, expect `UNEXPECTED INTERRUPT VECTOR 240`
+and a single RIP line to stay visible after halt. The software interrupt
+saves the address of the next instruction, labeled `opus_test_unexpected_resume`.
+Compare that address with the displayed RIP using the same diagnostic ELF.
+
+```zsh
+shasum -a 256 build/unexpected/opus.elf
+x86_64-elf-objdump -d build/unexpected/opus.elf | grep -B2 -A1 '<opus_test_unexpected_resume>:'
+```
+
+This exercises the [default IDT gate policy](kernel/x86_64/IDT.md)
+with device interrupts disabled. Quit QEMU and check the ordinary boot
+with `make run-64m` after the diagnostic.
 
 For the PF test, pause at the OPUS prompt with `stop` in the QEMU
 monitor. Use `info registers` to read RIP and CR3. Use `gva2gpa` on

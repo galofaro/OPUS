@@ -47,6 +47,15 @@ static void start_console(void)
 	}
 
     exceptions_init();
+#ifdef OPUS_TEST_UNEXPECTED
+    /* INT saves the address immediately after the instruction. */
+    __asm__ volatile (
+        "int $0xf0\n\t"
+        "opus_test_unexpected_resume:\n\t"
+        "nop"
+        ::: "memory"
+    );
+#endif
 #ifdef OPUS_TEST_UD2
     __asm__ volatile (
         "opus_test_ud2:\n\t"

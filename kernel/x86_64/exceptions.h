@@ -1,7 +1,15 @@
 #ifndef OPUS_EXCEPTIONS_H
 #define OPUS_EXCEPTIONS_H
 
-/* Install the invalid-opcode, general-protection, and page-fault gates. */
+/* Share the IDT vector numbers with the assembly entry points. */
+#define INVALID_OPCODE_VECTOR 6
+#define GENERAL_PROTECTION_VECTOR 13
+#define PAGE_FAULT_VECTOR 14
+#define FIRST_EXTERNAL_VECTOR 32
+#define IDT_ENTRY_COUNT 256
+
+#ifndef __ASSEMBLER__
+/* Install the supported exception gates and the external vector defaults. */
 void exceptions_init(void);
 
 #ifdef OPUS_TEST_PF
@@ -14,4 +22,5 @@ void exceptions_test_page_fault(void);
 void exceptions_test_general_protection(void);
 #endif
 
+#endif /* __ASSEMBLER__ */
 #endif
