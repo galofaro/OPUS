@@ -47,6 +47,18 @@ static void start_console(void)
 	}
 
     exceptions_init();
+#ifdef OPUS_TEST_DF
+    /* Reading the unmapped stack faults. Saving the page-fault frame
+     * on that same page faults again, so the CPU must use IST1. */
+    __asm__ volatile (
+        "movabsq $0xffffc00000001000, %rsp\n\t"
+        "opus_test_df_read:\n\t"
+        "movb -8(%rsp), %al\n\t"
+        "1: hlt\n\t"
+        "jmp 1b"
+    );
+    __builtin_unreachable();
+#endif
 #ifdef OPUS_TEST_UNEXPECTED
     /* INT saves the address immediately after the instruction. */
     __asm__ volatile (

@@ -42,9 +42,10 @@ diagnostic filled all 128 slots and reported `OBJECT POOL FULL` on the
 
 The `0.02.4` development kernel reserves an 8 KiB emergency stack for
 double faults. In 64 MiB QEMU, both ordinary and memmap boots showed
-that only [vector 8](kernel/x86_64/IDT.md) selects this stack. F4-DF
-remains open until a real double fault demonstrates the stack switch
-and leaves a visible report after halt.
+that only [vector 8](kernel/x86_64/IDT.md) selects this stack. The
+`make run-64m-df` diagnostic triggered a double fault. The handler
+halted with its stack pointer inside the emergency stack and the report
+still visible. The ordinary shell passed a separate boot check.
 
 ## Development
 

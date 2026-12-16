@@ -153,8 +153,8 @@ The 64 KiB `STACK` is the boot stack. Add only `KERNEL` and `STACK` to
 get `CORE`. The emergency stack uses no allocator pages, so expect
 `ALLOCATED: 0 KIB` and, on the memmap boot, `FREE: 8`.
 
-This checks the reservation. A separate double-fault test is still
-pending to verify that the handler runs on the emergency stack.
+This checks the reservation. The double-fault test below checks the
+stack switch.
 
 ## Check the Fundamentum fault reporters in 64 MiB QEMU
 
@@ -164,9 +164,36 @@ enter `quit` in the Terminal's QEMU monitor between boots.
 | Target | Trigger | Expected report | ELF directory |
 | --- | --- | --- | --- |
 | `make run-64m-ud2` | Automatic during startup | Vector 6 and saved RIP | `build/ud2` |
+| `make run-64m-df` | Automatic during startup | Vector 8, saved RIP and error zero | `build/df` |
 | `make run-64m-pf` | Enter `PFTEST` after the mapping check below | Vector 14, saved RIP, CR2 equal to `0xffffc00000000000`, error zero | `build/pf` |
 | `make run-64m-gp` | Enter `GPTEST` at the OPUS prompt | Vector 13, saved RIP and error zero | `build/gp` |
 | `make run-64m-unexpected` | Automatic software interrupt during startup | Unexpected vector 240 and saved RIP | `build/unexpected` |
+
+For the double-fault check, run `make run-64m-df` in QEMU only. The
+diagnostic points RSP just above an unmapped page and reads from that
+page. Saving the page-fault frame faults again. Expect
+`DOUBLE FAULT VECTOR 8`, a RIP line and a zero error to stay visible.
+The saved RIP of a double fault is unreliable, so use the stack to
+verify delivery. Enter these commands in the QEMU monitor.
+
+```text
+info registers
+x /6gx $rsp
+```
+
+Record RSP and check for `HLT=1`. The six words are the error code,
+saved RIP, CS, flags, old RSP and SS. The old RSP should be
+`0xffffc00000001000`. In another terminal, inspect this build's stack.
+
+```zsh
+shasum -a 256 build/df/opus.elf
+x86_64-elf-nm -S build/df/opus.elf | grep ' double_fault_stack$'
+```
+
+The first two columns are the base and size in hex. Verify
+`base <= RSP < base + size`. Enter `quit` in the monitor, then run
+`make run-64m` and check that `VERSION`, `MEMORY` and `HELP` return
+to the prompt.
 
 For the unexpected vector check, expect `UNEXPECTED INTERRUPT VECTOR 240`
 and a single RIP line to stay visible after halt. The software interrupt

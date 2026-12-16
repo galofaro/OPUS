@@ -17,6 +17,9 @@ endif
 ifeq ($(OPUS_TEST_UD2), 1)
 CFLAGS += -DOPUS_TEST_UD2
 endif
+ifeq ($(OPUS_TEST_DF), 1)
+$(BUILD)/kernel.o: CFLAGS += -DOPUS_TEST_DF
+endif
 ifeq ($(OPUS_TEST_PF), 1)
 CFLAGS += -DOPUS_TEST_PF
 endif
@@ -137,6 +140,10 @@ run-64m-unexpected:
 .PHONY: run-64m-ud2
 run-64m-ud2:
 	$(MAKE) BUILD="$(BUILD)/ud2" OPUS_TEST_UD2=1 run-64m
+
+.PHONY: run-64m-df
+run-64m-df:
+	$(MAKE) BUILD="$(BUILD)/df" OPUS_TEST_DF=1 run-64m
 
 .PHONY: run-64m-memmap
 run-64m-memmap:
