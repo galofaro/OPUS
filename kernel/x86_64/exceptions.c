@@ -69,6 +69,15 @@ extern void exceptions_general_protection_entry(void);
 /* Assembly entry point for the page-fault exception. */
 extern void exceptions_page_fault_entry(void);
 
+/* Returning assembly handler for timer IRQ 0. */
+extern void timer_irq_entry(void);
+
+/* Check the primary PIC for a spurious IRQ 7. */
+extern void pic_irq7_entry(void);
+
+/* Check the secondary PIC for a spurious IRQ 15. */
+extern void pic_irq15_entry(void);
+
 /* Assembly entry addresses in ascending external vector order. */
 extern const uintptr_t exceptions_external_entries[];
 
@@ -103,6 +112,14 @@ void exceptions_init(void)
         set_interrupt_gate(FIRST_EXTERNAL_VECTOR + i,
                            exceptions_external_entries[i], code_selector, 0);
     }
+
+    /* Override the defaults for the timer and possible spurious IRQs. */
+    set_interrupt_gate(TIMER_VECTOR, (uintptr_t)timer_irq_entry,
+                       code_selector, 0);
+    set_interrupt_gate(IRQ7_VECTOR, (uintptr_t)pic_irq7_entry,
+                       code_selector, 0);
+    set_interrupt_gate(IRQ15_VECTOR, (uintptr_t)pic_irq15_entry,
+                       code_selector, 0);
 
     __asm__ volatile ("lidt %0" : : "m"(pointer) : "memory");
 }

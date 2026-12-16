@@ -10,7 +10,8 @@ CFLAGS = --target=x86_64-unknown-none-elf -std=c11 -O2 -Wall -Wextra \
          -mno-red-zone -mgeneral-regs-only -fno-asynchronous-unwind-tables
 CFLAGS += -Ikernel -Ivendor/limine-12.11.2/include
 OBJECTS += $(BUILD)/gdt.o $(BUILD)/gdt_entry.o \
-           $(BUILD)/exceptions.o $(BUILD)/exceptions_entry.o
+           $(BUILD)/timer_entry.o \
+           $(BUILD)/exceptions.o $(BUILD)/exceptions_entry.o $(BUILD)/pic.o
 ifeq ($(OPUS_TEST_UNEXPECTED), 1)
 CFLAGS += -DOPUS_TEST_UNEXPECTED
 endif
@@ -42,7 +43,7 @@ $(BUILD):
 	mkdir -p "$@"
 
 $(BUILD)/kernel.o: kernel/kernel.c kernel/shell.h kernel/display.h \
-	kernel/memory.h kernel/x86_64/exceptions.h \
+	kernel/memory.h kernel/x86_64/exceptions.h kernel/x86_64/pic.h \
 	vendor/limine-12.11.2/include/limine.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
@@ -74,6 +75,13 @@ $(BUILD)/paging.o: kernel/x86_64/paging.c kernel/x86_64/paging.h \
 	kernel/memory.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
+$(BUILD)/timer_entry.o: kernel/x86_64/timer_entry.S kernel/x86_64/pic.h Makefile | $(BUILD)
+	$(CC) --target=x86_64-unknown-none-elf -c $< -o "$@"
+
+$(BUILD)/pic.o: kernel/x86_64/pic.c kernel/x86_64/pic.h \
+	kernel/x86_64/exceptions.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+
 $(BUILD)/gdt.o: kernel/x86_64/gdt.c kernel/x86_64/gdt.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
@@ -85,7 +93,7 @@ $(BUILD)/exceptions.o: kernel/x86_64/exceptions.c kernel/x86_64/exceptions.h \
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(BUILD)/exceptions_entry.o: kernel/x86_64/exceptions_entry.S kernel/x86_64/exceptions.h \
-	Makefile | $(BUILD)
+	kernel/x86_64/pic.h Makefile | $(BUILD)
 	$(CC) --target=x86_64-unknown-none-elf -c $< -o "$@"
 
 $(KERNEL): $(OBJECTS) kernel/linker.ld Makefile

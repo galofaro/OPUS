@@ -1,4 +1,5 @@
 #include "exceptions.h"
+#include "pic.h"
 
 .section .text
 .global exceptions_invalid_opcode_entry
@@ -82,6 +83,48 @@ exceptions_external_entries:
 .pushsection .rodata
 .size exceptions_external_entries, .-exceptions_external_entries
 .popsection
+
+/* Test the last in-service bit, then restore request-register reads.
+ * MOV and OUT preserve the flags from TEST. */
+.macro check_line_7 port
+    movb $PIC_READ_ISR, %al
+    outb %al, $\port
+    inb $\port, %al
+    testb $PIC_LINE_7_BIT, %al
+    movb $PIC_READ_IRR, %al
+    outb %al, $\port
+.endm
+
+.global pic_irq7_entry
+.type pic_irq7_entry, @function
+/* A spurious IRQ 7 leaves nothing in service on the primary PIC. */
+pic_irq7_entry:
+    pushq %rax
+    check_line_7 PIC_PRIMARY_COMMAND
+    popq %rax
+    jnz .Lreal_irq7
+    iretq
+.Lreal_irq7:
+    movl $IRQ7_VECTOR, %edi
+    jmp .Lunexpected_external
+.size pic_irq7_entry, .-pic_irq7_entry
+
+.global pic_irq15_entry
+.type pic_irq15_entry, @function
+/* A spurious IRQ 15 still used the primary PIC's cascade line. */
+pic_irq15_entry:
+    pushq %rax
+    check_line_7 PIC_SECONDARY_COMMAND
+    jnz .Lreal_irq15
+    movb $PIC_CASCADE_EOI, %al
+    outb %al, $PIC_PRIMARY_COMMAND
+    popq %rax
+    iretq
+.Lreal_irq15:
+    popq %rax
+    movl $IRQ15_VECTOR, %edi
+    jmp .Lunexpected_external
+.size pic_irq15_entry, .-pic_irq15_entry
 
 /* External interrupts save RIP at the top of the stack. */
 .Lunexpected_external:

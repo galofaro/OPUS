@@ -3,6 +3,7 @@
 #include "display.h"
 #include "memory.h"
 #include "x86_64/exceptions.h"
+#include "x86_64/pic.h"
 
 enum
 {
@@ -47,6 +48,7 @@ static void start_console(void)
 	}
 
     exceptions_init();
+    pic_init();
 #ifdef OPUS_TEST_DF
     /* Reading the unmapped stack faults. Saving the page-fault frame
      * on that same page faults again, so the CPU must use IST1. */

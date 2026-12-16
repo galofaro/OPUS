@@ -2,7 +2,7 @@
 
 This F4-IDT map covers vectors 0 through 255 in decimal. Ranges are
 inclusive. The handler and status columns describe the IDT installed by
-`exceptions_init()` in the Fundamentum 0.02.3 source. [OPUS gate setup](exceptions.c)
+[`exceptions_init()`](exceptions.c) in Fundamentum 0.02.4.
 
 | Vector | Assigned meaning | Kind | OPUS handler | Status |
 | --- | --- | --- | --- | --- |
@@ -33,7 +33,12 @@ inclusive. The handler and status columns describe the IDT installed by
 | 29 | VMM communication exception (`#VC` on AMD, reserved on Intel) | CPU exception on AMD | None | Uninstalled |
 | 30 | Security exception (`#SX` on AMD, reserved on Intel) | CPU exception on AMD | None | Uninstalled |
 | 31 | Reserved | Architecture-reserved | None | Uninstalled |
-| 32–255 | Unassigned device vectors | OS-defined vector | `exceptions_external_entries[vector - 32]` | Installed, report and halt |
+| 32 | Primary PIC, timer IRQ 0 | Hardware | `timer_irq_entry` | Masked, count and return |
+| 33–38 | Primary PIC, IRQs 1–6 | Hardware | `exceptions_external_entries[vector - 32]` | Masked, default gate |
+| 39 | Primary PIC, IRQ 7 | Hardware | `pic_irq7_entry` | Masked, check for spurious delivery |
+| 40–46 | Secondary PIC, IRQs 8–14 | Hardware | `exceptions_external_entries[vector - 32]` | Masked, default gate |
+| 47 | Secondary PIC, IRQ 15 | Hardware | `pic_irq15_entry` | Masked, check for spurious delivery |
+| 48–255 | Unassigned device vectors | OS-defined vector | `exceptions_external_entries[vector - 32]` | Installed, report and halt |
 
 ## Double fault
 
@@ -42,15 +47,38 @@ stack before entering the handler. The handler reports the saved RIP
 and the CPU's zero error code, then halts. A double fault is an abort,
 so the saved RIP may be unreliable.
 
+## Timer interrupt
+
+After installing the IDT, [PIC setup](pic.c) maps the two controllers
+and masks all lines. CPU interrupts remain disabled. IRQ 2 connects the
+secondary controller to the primary. The PIT still needs programming
+for 100 Hz before enabling IRQ 0.
+
+The [timer handler](timer_entry.S) saves RAX, increments a 64-bit
+counter, sends an end-of-interrupt command to the primary PIC and
+restores RAX. It uses the interrupted stack and calls no C code.
+`iretq` restores the saved flags and resumes the interrupted code.
+The counter records entries. It measures no elapsed time while IRQ 0
+is masked.
+
+## Spurious interrupts
+
+The [IRQ 7 and IRQ 15 handlers](exceptions_entry.S) check bit 7 of
+the corresponding PIC's in-service register. A clear bit means the
+controller has no request in service on that line.
+
+- Spurious IRQ 7 returns without an end-of-interrupt command.
+- Spurious IRQ 15 acknowledges only the primary PIC's cascade line
+  (IRQ 2) with a specific end-of-interrupt command, then returns.
+
+Both paths restore RAX and return with `iretq`. A set bit indicates
+a genuine interrupt. Neither line has a device driver yet, so OPUS
+reports the unexpected vector and halts as before.
+
 ## Unexpected external vectors
 
-OPUS keeps maskable interrupts disabled during F4-IDT. Each vector in
-32–255 has a default interrupt gate. Its assembly entry passes the vector
-and saved RIP to the shared reporter, then halts with the report visible.
-OPUS has yet to configure an interrupt controller, so this path sends
-no end-of-interrupt command and never resumes the interrupted code.
-F4a must define the controller's acknowledgment and spurious-interrupt
-rules and install a device handler before enabling its source.
+Other external vectors use default gates that report the vector and
+saved RIP, then halt without acknowledging the PIC.
 
 The opt-in `make run-64m-unexpected` diagnostic invokes vector 240 with
 a software interrupt. It checks IDT dispatch and the halt policy.
