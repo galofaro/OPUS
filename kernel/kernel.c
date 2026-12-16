@@ -4,6 +4,7 @@
 #include "memory.h"
 #include "x86_64/exceptions.h"
 #include "x86_64/pic.h"
+#include "x86_64/pit.h"
 
 enum
 {
@@ -49,6 +50,7 @@ static void start_console(void)
 
     exceptions_init();
     pic_init();
+    pit_init();
 #ifdef OPUS_TEST_DF
     /* Reading the unmapped stack faults. Saving the page-fault frame
      * on that same page faults again, so the CPU must use IST1. */
@@ -78,7 +80,13 @@ static void start_console(void)
     );
 #endif
 
-	display_draw_cross(16, 32);
+    /* Keep deliberate startup faults isolated from hardware interrupts. */
+    if (pic_enable_timer())
+    {
+        __asm__ volatile ("sti" ::: "memory");
+    }
+
+    display_draw_cross(16, 32);
 
 	static const char invocation[] = "Ora et Labora";
 	const unsigned text_x = 32;
@@ -129,6 +137,8 @@ _Noreturn void kernel_entry(void)
     __asm__ volatile ("cli");
     start_console();
 
+    /* A failed console startup must not wake on every timer tick. */
+    __asm__ volatile ("cli" ::: "memory");
     for (;;) {
         __asm__ volatile ("hlt");
     }

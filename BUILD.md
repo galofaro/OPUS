@@ -156,6 +156,26 @@ get `CORE`. The emergency stack uses no allocator pages, so expect
 This checks the reservation. The double-fault test below checks the
 stack switch.
 
+## Check timer delivery in 64 MiB QEMU
+
+Find the counter in the ordinary kernel after running `make run-64m`.
+Use a second Terminal in the project directory.
+
+```zsh
+x86_64-elf-nm build/opus.elf | grep ' timer_tick_count$'
+```
+
+At the OPUS prompt, use the QEMU monitor to check `info pic` for
+primary and secondary masks `fe` and `ff`. Check `info lapic` for an
+unmasked LVT0 ExtINT input. In `info registers`, RFL bit 9 should be
+set while the CPU is polling the keyboard.
+
+Read `x /1gx 0xADDRESS` twice, substituting the counter's hexadecimal
+address. Leave QEMU running between reads and enter `VERSION` in OPUS.
+Expect a working prompt and about 100 additional ticks per second.
+`info irq` counts incoming requests even while masked. Only the kernel
+counter confirms that the handler ran.
+
 ## Check the Fundamentum fault reporters in 64 MiB QEMU
 
 Each target uses a separate build directory. Run one at a time and

@@ -33,7 +33,7 @@ inclusive. The handler and status columns describe the IDT installed by
 | 29 | VMM communication exception (`#VC` on AMD, reserved on Intel) | CPU exception on AMD | None | Uninstalled |
 | 30 | Security exception (`#SX` on AMD, reserved on Intel) | CPU exception on AMD | None | Uninstalled |
 | 31 | Reserved | Architecture-reserved | None | Uninstalled |
-| 32 | Primary PIC, timer IRQ 0 | Hardware | `timer_irq_entry` | Masked, count and return |
+| 32 | Primary PIC, timer IRQ 0 | Hardware | `timer_irq_entry` | Count, acknowledge and return |
 | 33–38 | Primary PIC, IRQs 1–6 | Hardware | `exceptions_external_entries[vector - 32]` | Masked, default gate |
 | 39 | Primary PIC, IRQ 7 | Hardware | `pic_irq7_entry` | Masked, check for spurious delivery |
 | 40–46 | Secondary PIC, IRQs 8–14 | Hardware | `exceptions_external_entries[vector - 32]` | Masked, default gate |
@@ -50,16 +50,28 @@ so the saved RIP may be unreliable.
 ## Timer interrupt
 
 After installing the IDT, [PIC setup](pic.c) maps the two controllers
-and masks all lines. CPU interrupts remain disabled. IRQ 2 connects the
-secondary controller to the primary. The PIT still needs programming
-for 100 Hz before enabling IRQ 0.
+and masks all lines while CPU interrupts are disabled. IRQ 2 connects the
+secondary controller to the primary. [PIT setup](pit.c) then programs
+channel 0 in rate generator mode with a divisor of 11,932 for about
+100 Hz. The deliberate startup fault tests run before IRQ 0 is enabled.
+
+On the QEMU UEFI target the boot CPU's local APIC receives the PIC
+signal through LINT0. Firmware leaves this ExtINT input masked.
+OPUS temporarily maps the local controller page, clears only that
+mask bit, checks it and releases the temporary page tables. The PIT
+and 8259 PIC still generate and deliver the interrupt. OPUS leaves
+the local APIC timer and I/O APIC routing alone.
+
+When the route is ready, OPUS unmasks only IRQ 0 and executes `sti`.
+If setup fails, including an unsupported x2APIC mode or a different
+LINT0 delivery mode, the shell continues polling with interrupts off.
 
 The [timer handler](timer_entry.S) saves RAX, increments a 64-bit
 counter, sends an end-of-interrupt command to the primary PIC and
 restores RAX. It uses the interrupted stack and calls no C code.
 `iretq` restores the saved flags and resumes the interrupted code.
-The counter records entries. It measures no elapsed time while IRQ 0
-is masked.
+The counter records handler entries. A pending request may arrive
+immediately after interrupts are enabled.
 
 ## Spurious interrupts
 
@@ -82,7 +94,7 @@ saved RIP, then halt without acknowledging the PIC.
 
 The opt-in `make run-64m-unexpected` diagnostic invokes vector 240 with
 a software interrupt. It checks IDT dispatch and the halt policy.
-Hardware delivery and controller behavior remain open for F4a.
+This diagnostic runs before enabling hardware interrupts.
 
 The architecture assignments follow [Intel's Software Developer's Manual, Volume 3A, §7.2](https://cdrdv2-public.intel.com/843856/253668-sdm-vol-3a-dec-24.pdf#page=199)
 and [AMD's Architecture Programmer's Manual, Volume 3, Table 2-1](https://docs.amd.com/api/khub/documents/j44LvPXzuuXgM0WyHKQfeQ/content#page=93).

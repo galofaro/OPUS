@@ -10,7 +10,7 @@ CFLAGS = --target=x86_64-unknown-none-elf -std=c11 -O2 -Wall -Wextra \
          -mno-red-zone -mgeneral-regs-only -fno-asynchronous-unwind-tables
 CFLAGS += -Ikernel -Ivendor/limine-12.11.2/include
 OBJECTS += $(BUILD)/gdt.o $(BUILD)/gdt_entry.o \
-           $(BUILD)/timer_entry.o \
+           $(BUILD)/timer_entry.o $(BUILD)/pit.o $(BUILD)/paging.o \
            $(BUILD)/exceptions.o $(BUILD)/exceptions_entry.o $(BUILD)/pic.o
 ifeq ($(OPUS_TEST_UNEXPECTED), 1)
 CFLAGS += -DOPUS_TEST_UNEXPECTED
@@ -29,7 +29,6 @@ CFLAGS += -DOPUS_TEST_GP
 endif
 ifeq ($(OPUS_TEST_PAGING), 1)
 CFLAGS += -DOPUS_TEST_PAGING
-OBJECTS += $(BUILD)/paging.o
 endif
 ifeq ($(OPUS_TEST_MEMMAP), 1)
 CFLAGS += -DOPUS_TEST_MEMMAP
@@ -44,6 +43,7 @@ $(BUILD):
 
 $(BUILD)/kernel.o: kernel/kernel.c kernel/shell.h kernel/display.h \
 	kernel/memory.h kernel/x86_64/exceptions.h kernel/x86_64/pic.h \
+	kernel/x86_64/pit.h \
 	vendor/limine-12.11.2/include/limine.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
@@ -78,8 +78,11 @@ $(BUILD)/paging.o: kernel/x86_64/paging.c kernel/x86_64/paging.h \
 $(BUILD)/timer_entry.o: kernel/x86_64/timer_entry.S kernel/x86_64/pic.h Makefile | $(BUILD)
 	$(CC) --target=x86_64-unknown-none-elf -c $< -o "$@"
 
+$(BUILD)/pit.o: kernel/x86_64/pit.c kernel/x86_64/pit.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+
 $(BUILD)/pic.o: kernel/x86_64/pic.c kernel/x86_64/pic.h \
-	kernel/x86_64/exceptions.h Makefile | $(BUILD)
+	kernel/x86_64/exceptions.h kernel/x86_64/paging.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(BUILD)/gdt.o: kernel/x86_64/gdt.c kernel/x86_64/gdt.h Makefile | $(BUILD)

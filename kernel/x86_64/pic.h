@@ -14,6 +14,9 @@
 #ifndef __ASSEMBLER__
 /* Remap both 8259s with CPU interrupts disabled. Leave every IRQ masked. */
 void pic_init(void);
+
+/* Allow only IRQ 0 if the legacy PIC route is available. */
+int pic_enable_timer(void);
 #endif
 
 #endif
