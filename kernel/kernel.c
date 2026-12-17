@@ -1,15 +1,11 @@
 #include <limine.h>
 #include "shell.h"
+#include "invocation.h"
 #include "display.h"
 #include "memory.h"
 #include "x86_64/exceptions.h"
 #include "x86_64/pic.h"
 #include "x86_64/pit.h"
-
-enum
-{
-    INVOCATION_DELAY_ITERATIONS = 1000000
-};
 
 /* The linker places out requests between these markers so Limine can find 
  * them at boot. */
@@ -22,31 +18,18 @@ static volatile uint64_t base_revision[] = LIMINE_BASE_REVISION(6);
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
 
-static void invocation_delay(void)
-{
-    for (unsigned i = 0; i < INVOCATION_DELAY_ITERATIONS; ++i)
-    {
-        __asm__ volatile ("pause");
-    }
-}
-
+/* Prepare the display and interrupts before opening the shell. */
 static void start_console(void)
 {
-	/* Check the boot protocol and framebuffer format before writting
-	 * any pixels */
-	if(!LIMINE_BASE_REVISION_SUPPORTED(base_revision)){
-		return;
-	}
-
-    if (!memory_init())
+    if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision))
     {
         return;
     }
 
-	if (!display_init())
-	{
-		return;
-	}
+    if (!memory_init() || !display_init())
+    {
+        return;
+    }
 
     exceptions_init();
     pic_init();
@@ -81,52 +64,13 @@ static void start_console(void)
 #endif
 
     /* Keep deliberate startup faults isolated from hardware interrupts. */
-    if (pic_enable_timer())
+    int timer_enabled = pic_enable_timer();
+    if (timer_enabled)
     {
         __asm__ volatile ("sti" ::: "memory");
     }
 
-    display_draw_cross(16, 32);
-
-	static const char invocation[] = "Ora et Labora";
-	const unsigned text_x = 32;
-	const unsigned advance = DISPLAY_CELL_WIDTH;
-	const unsigned length = sizeof(invocation) - 1;
-
-	if (display_width() < text_x + length * advance) {
-		return;
-	}
-	
-	for (unsigned i = 0; i < length; ++i){
-		unsigned char ch = (unsigned char)invocation[i];
-		display_draw_char(ch, text_x + i * advance, 32);
-
-        if (i + 1 < length)
-        {
-            invocation_delay();
-        }
-	}
-
-    invocation_delay();
-
-    for (unsigned flash = 0; flash < 3; ++flash)
-    {
-        for (unsigned i = 0; i < length; ++i)
-        {
-            display_clear_cell(text_x + i * advance, 32);
-        }
-        invocation_delay();
-
-        for (unsigned i = 0; i< length; ++i)
-        {
-            unsigned char ch = (unsigned char)invocation[i];
-            display_draw_char(ch, text_x + i * advance, 32);
-        }
-
-        invocation_delay();
-        invocation_delay();
-    }
-
+    invocation_show(timer_enabled);
     display_clear_screen();
     shell_run_once(16);
 }

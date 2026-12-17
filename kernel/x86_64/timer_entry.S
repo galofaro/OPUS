@@ -21,4 +21,12 @@ timer_irq_entry:
     iretq
 
 .size timer_irq_entry, .-timer_irq_entry
+
+.global timer_ticks
+.type timer_ticks, @function
+/* Return a snapshot without changing the interrupt counter. */
+timer_ticks:
+    movq timer_tick_count(%rip), %rax
+    ret
+.size timer_ticks, .-timer_ticks
 .section .note.GNU-stack,"",@progbits

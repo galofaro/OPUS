@@ -156,6 +156,20 @@ get `CORE`. The emergency stack uses no allocator pages, so expect
 This checks the reservation. The double-fault test below checks the
 stack switch.
 
+## Check the timed invocation in Fundamentum 0.02.4
+
+Time from the first visible O in `Ora et Labora` until the invocation
+clears. Exclude the firmware and bootloader. On the 100 Hz timer the
+complete text appears at tick 120 relative to the first character.
+The cross stays visible while the text disappears at ticks 170, 245
+and 320 and returns at 195, 270 and 345. At tick 395 (about 3.95 s)
+the screen clears for the prompt. Check `VERSION` and `MEMORY`.
+
+Record the elapsed time, three flashes and prompt separately in QEMU
+and on the T440p. If timer setup fails or ticks stop advancing, OPUS
+uses the old processor-dependent delays for the remaining sequence.
+Seeing three flashes alone cannot establish that the timer worked.
+
 ## Check timer delivery in 64 MiB QEMU
 
 Find the counter in the ordinary kernel after running `make run-64m`.

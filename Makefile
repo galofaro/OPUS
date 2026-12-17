@@ -3,7 +3,8 @@ LD = x86_64-elf-ld
 BUILD = build
 KERNEL = $(BUILD)/opus.elf
 OBJECTS = $(BUILD)/kernel.o $(BUILD)/keyboard.o $(BUILD)/display.o \
-	  $(BUILD)/shell.o $(BUILD)/shell_commands.o $(BUILD)/memory.o
+	  $(BUILD)/shell.o $(BUILD)/shell_commands.o $(BUILD)/memory.o \
+          $(BUILD)/invocation.o
 
 CFLAGS = --target=x86_64-unknown-none-elf -std=c11 -O2 -Wall -Wextra \
          -ffreestanding -fno-stack-protector -fno-pic -mcmodel=kernel \
@@ -43,8 +44,12 @@ $(BUILD):
 
 $(BUILD)/kernel.o: kernel/kernel.c kernel/shell.h kernel/display.h \
 	kernel/memory.h kernel/x86_64/exceptions.h kernel/x86_64/pic.h \
-	kernel/x86_64/pit.h \
+	kernel/x86_64/pit.h kernel/invocation.h \
 	vendor/limine-12.11.2/include/limine.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+
+$(BUILD)/invocation.o: kernel/invocation.c kernel/invocation.h \
+	kernel/display.h kernel/x86_64/timer.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(BUILD)/display.o: kernel/display.c kernel/display.h \
