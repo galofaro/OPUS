@@ -17,10 +17,17 @@ enum
 #endif
 };
 
+enum shell_action
+{
+    SHELL_PRINT,
+    SHELL_CLEAR,
+    SHELL_CONFIRM_REBOOT
+};
+
 struct shell_reply
 {
     const char *text;
-    int clear_screen;
+    enum shell_action action;
 };
 
 /* The reply text may refer to command, output, or static text. */

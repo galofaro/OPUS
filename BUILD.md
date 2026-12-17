@@ -162,9 +162,26 @@ Run `make run-64m`. Submit `MEMORY` ten times to scroll the console.
 Enter `CLEAR`. Expect a blank screen with one fresh `>` at the original
 upper-left position. Repeat `CLEAR` and check that the prompt stays put.
 Type `HELX`, erase the X with Backspace, type P and press Enter. Expect
-`COMMANDS HELP VERSION MEMORY CLEAR` and another working prompt.
+`COMMANDS HELP VERSION MEMORY CLEAR REBOOT` and another working prompt.
 Mixed-case `ClEaR` also clears the screen. `CLEARX` is an unknown command.
-Diagnostic builds list their additional commands after `CLEAR`.
+Diagnostic builds list their additional commands after `REBOOT`.
+
+## Check REBOOT in the ordinary 64 MiB QEMU shell
+
+Run `make run-64m` and enter `REBOOT` at the OPUS prompt. At
+`REBOOT COMPUTER? (Y/N)`, press N to cancel. Enter also cancels.
+Other keys leave the question open. Confirm that `VERSION` still works.
+
+Repeat the command and press Y once. Both uppercase and lowercase
+answers take effect immediately. Expect the virtual machine to restart,
+show the cross and invocation, flash the text three times, and return
+to a fresh prompt. Check `VERSION` and `MEMORY` after each of three
+consecutive restarts in the same QEMU process.
+
+OPUS requests a reset through the 8042 controller. If the controller
+stays busy or the request has no effect, expect `REBOOT FAILED` and a
+working prompt. On physical hardware the firmware selects the next
+boot device. A one-time USB boot selection may need to be repeated.
 
 ## Check the timed invocation in Fundamentum 0.02.4
 

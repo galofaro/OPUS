@@ -4,7 +4,7 @@ BUILD = build
 KERNEL = $(BUILD)/opus.elf
 OBJECTS = $(BUILD)/kernel.o $(BUILD)/keyboard.o $(BUILD)/display.o \
 	  $(BUILD)/shell.o $(BUILD)/shell_commands.o $(BUILD)/memory.o \
-          $(BUILD)/invocation.o
+          $(BUILD)/invocation.o $(BUILD)/power.o
 
 CFLAGS = --target=x86_64-unknown-none-elf -std=c11 -O2 -Wall -Wextra \
          -ffreestanding -fno-stack-protector -fno-pic -mcmodel=kernel \
@@ -59,8 +59,12 @@ $(BUILD)/display.o: kernel/display.c kernel/display.h \
 $(BUILD)/keyboard.o: kernel/keyboard.c kernel/keyboard.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
+$(BUILD)/power.o: kernel/x86_64/power.c kernel/x86_64/power.h \
+	kernel/x86_64/timer.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+
 $(BUILD)/shell.o: kernel/shell.c kernel/shell.h kernel/shell_commands.h \
-	kernel/display.h kernel/keyboard.h Makefile | $(BUILD)
+	kernel/display.h kernel/keyboard.h kernel/x86_64/power.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(BUILD)/shell_commands.o: kernel/shell_commands.c kernel/shell_commands.h \

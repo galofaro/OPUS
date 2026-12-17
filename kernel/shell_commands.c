@@ -325,12 +325,21 @@ struct shell_reply shell_run_command(const char command[],
 
     if (command_equals(command, "CLEAR"))
     {
-        return (struct shell_reply){ .text = "", .clear_screen = 1 };
+        return (struct shell_reply){ .text = "", .action = SHELL_CLEAR };
+    }
+
+    if (command_equals(command, "REBOOT"))
+    {
+        return (struct shell_reply){
+            .text = "REBOOT COMPUTER? (Y/N)",
+            .action = SHELL_CONFIRM_REBOOT
+        };
     }
 
     if (command_equals(command, "HELP"))
     {
         static const char help_list[] = "COMMANDS HELP VERSION MEMORY CLEAR"
+        " REBOOT"
 #ifdef OPUS_TEST_MEMMAP
         " MAP ALLOC FREE PAGECHECK OBJECTCHECK OBJECTFULL"
 #endif
