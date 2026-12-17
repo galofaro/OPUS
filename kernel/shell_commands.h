@@ -30,6 +30,11 @@ struct shell_reply
     enum shell_action action;
 };
 
+#ifdef OPUS_TEST_PCI
+/* Format the QEMU controller identity for the startup diagnostic. */
+void shell_pci_report(char output[static SHELL_REPLY_SIZE]);
+#endif
+
 /* The reply text may refer to command, output, or static text. */
 struct shell_reply shell_run_command(const char command[],
                                      char output[static SHELL_REPLY_SIZE],

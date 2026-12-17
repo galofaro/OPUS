@@ -105,6 +105,12 @@ static unsigned show_reply(struct shell_reply reply, unsigned x, unsigned y,
 void shell_run_once(unsigned prompt_x)
 {
     unsigned prompt_y = PROMPT_Y;
+    char output[SHELL_REPLY_SIZE];
+#ifdef OPUS_TEST_PCI
+    shell_pci_report(output);
+    unsigned width = (display_width() - prompt_x) / DISPLAY_CELL_WIDTH;
+    prompt_y = draw_reply(output, prompt_x, prompt_y, width);
+#endif
 	display_draw_char('>', prompt_x, prompt_y);
 
 	/*Reserve one cell for prompt and one for the following space */
@@ -114,8 +120,6 @@ void shell_run_once(unsigned prompt_x)
 	unsigned column = 0;
 	char command[COMMAND_BUFFER_SIZE];
 	command[0] = '\0';
-    char output[SHELL_REPLY_SIZE];
-
 	for (;;)
 	{
 		unsigned char ch = keyboard_read_char();

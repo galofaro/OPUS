@@ -13,6 +13,11 @@ CFLAGS += -Ikernel -Ivendor/limine-12.11.2/include
 OBJECTS += $(BUILD)/gdt.o $(BUILD)/gdt_entry.o \
            $(BUILD)/timer_entry.o $(BUILD)/pit.o $(BUILD)/paging.o \
            $(BUILD)/exceptions.o $(BUILD)/exceptions_entry.o $(BUILD)/pic.o
+OBJECTS += $(BUILD)/pci.o
+ifeq ($(OPUS_TEST_PCI), 1)
+CFLAGS += -DOPUS_TEST_PCI
+$(BUILD)/shell_commands.o: kernel/x86_64/pci.h
+endif
 ifeq ($(OPUS_TEST_UNEXPECTED), 1)
 CFLAGS += -DOPUS_TEST_UNEXPECTED
 endif
@@ -90,6 +95,9 @@ $(BUILD)/timer_entry.o: kernel/x86_64/timer_entry.S kernel/x86_64/pic.h Makefile
 $(BUILD)/pit.o: kernel/x86_64/pit.c kernel/x86_64/pit.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
+$(BUILD)/pci.o: kernel/x86_64/pci.c kernel/x86_64/pci.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+
 $(BUILD)/pic.o: kernel/x86_64/pic.c kernel/x86_64/pic.h \
 	kernel/x86_64/exceptions.h kernel/x86_64/paging.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
@@ -141,6 +149,18 @@ $(BUILD)/opus-64m.img: $(BUILD)/BOOTX64-64M.EFI $(KERNEL) limine.conf Makefile |
 
 QEMU_FIRMWARE_DIR ?= $(shell brew --prefix qemu)/share/qemu
 
+STORAGE_IMAGE = build/storage/opus-data.img
+STORAGE_DRIVE = -drive "if=none,id=opusdata,format=raw,file=$(STORAGE_IMAGE)" \
+                -device ide-hd,drive=opusdata,bus=ide.1,serial=OPUS-DATA
+
+.PHONY: run-64m-storage
+run-64m-storage: QEMU_STORAGE = $(STORAGE_DRIVE)
+run-64m-storage: run-64m
+
+.PHONY: run-64m-pci
+run-64m-pci:
+	$(MAKE) BUILD="$(BUILD)/pci" OPUS_TEST_PCI=1 run-64m-storage
+
 .PHONY: run-64m
 run-64m: $(BUILD)/opus-64m.img
 	qemu-system-x86_64 \
@@ -151,6 +171,7 @@ run-64m: $(BUILD)/opus-64m.img
 	    -drive "if=pflash,format=raw,unit=0,readonly=on,file=$(QEMU_FIRMWARE_DIR)/edk2-x86_64-code.fd" \
 	    -drive "if=pflash,format=raw,unit=1,snapshot=on,file=$(QEMU_FIRMWARE_DIR)/edk2-i386-vars.fd" \
 	    -drive "format=raw,snapshot=on,file=$<" \
+		$(QEMU_STORAGE) \
 	    -monitor stdio
 
 .PHONY: run-64m-unexpected

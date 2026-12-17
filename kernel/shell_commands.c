@@ -4,6 +4,9 @@
 #include "memory.h"
 #include "x86_64/exceptions.h"
 #include "x86_64/paging.h"
+#ifdef OPUS_TEST_PCI
+#include "x86_64/pci.h"
+#endif
 
 enum
 {
@@ -48,6 +51,39 @@ static char *append_text(char output[], const char text[])
     *output = '\0';
     return output;
 }
+
+#ifdef OPUS_TEST_PCI
+/* Append a fixed number of hexadecimal digits, including leading zeros. */
+static char *append_hex(char *end, uint32_t value, unsigned digits)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    while (digits != 0)
+    {
+        --digits;
+        *end++ = hex[(value >> (4 * digits)) & 0xfu];
+    }
+    *end = '\0';
+    return end;
+}
+
+/* Compare one configuration read with QEMU's observed q35 SATA identity. */
+void shell_pci_report(char output[static SHELL_REPLY_SIZE])
+{
+    uint32_t identity = pci_read_config32(0, 31, 2, 0);
+    uint16_t vendor = (uint16_t)identity;
+    uint16_t device = (uint16_t)(identity >> 16);
+
+    char *end = append_text(output, "PCI CONFIGURATION TEST\n"
+                            "BUS 00  DEVICE 1F  FUNCTION 02\nIDENTITY ");
+    end = append_hex(end, identity, 8);
+    end = append_text(end, "\nVENDOR ");
+    end = append_hex(end, vendor, 4);
+    end = append_text(end, "\nDEVICE ");
+    end = append_hex(end, device, 4);
+    end = append_text(end, "\nPCI READ ");
+    append_text(end, identity == 0x29228086u ? "PASS" : "FAIL");
+}
+#endif
 
 /* Append an unsigned decimal value and return the new end position. */
 static char *append_unsigned_decimal(char output[], uint64_t value)
