@@ -6,6 +6,9 @@
 #include "x86_64/exceptions.h"
 #include "x86_64/pic.h"
 #include "x86_64/pit.h"
+#ifdef OPUS_TEST_PCI
+#include "x86_64/ahci.h"
+#endif
 
 /* The linker places out requests between these markers so Limine can find 
  * them at boot. */
@@ -63,6 +66,9 @@ static void start_console(void)
     );
 #endif
 
+#ifdef OPUS_TEST_PCI
+    ahci_probe();
+#endif
     /* Keep deliberate startup faults isolated from hardware interrupts. */
     int timer_enabled = pic_enable_timer();
     if (timer_enabled)

@@ -16,7 +16,13 @@ OBJECTS += $(BUILD)/gdt.o $(BUILD)/gdt_entry.o \
 OBJECTS += $(BUILD)/pci.o
 ifeq ($(OPUS_TEST_PCI), 1)
 CFLAGS += -DOPUS_TEST_PCI
-$(BUILD)/shell_commands.o: kernel/x86_64/pci.h
+OBJECTS += $(BUILD)/ahci.o
+ifeq ($(OPUS_TEST_READ), 1)
+CFLAGS += -DOPUS_TEST_READ
+OBJECTS += $(BUILD)/ahci_read.o
+endif
+$(BUILD)/kernel.o $(BUILD)/shell_commands.o: kernel/x86_64/ahci.h \
+    kernel/x86_64/pci.h
 endif
 ifeq ($(OPUS_TEST_UNEXPECTED), 1)
 CFLAGS += -DOPUS_TEST_UNEXPECTED
@@ -98,6 +104,14 @@ $(BUILD)/pit.o: kernel/x86_64/pit.c kernel/x86_64/pit.h Makefile | $(BUILD)
 $(BUILD)/pci.o: kernel/x86_64/pci.c kernel/x86_64/pci.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
+$(BUILD)/ahci.o: kernel/x86_64/ahci.c kernel/x86_64/ahci.h \
+    kernel/x86_64/pci.h kernel/x86_64/paging.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+
+$(BUILD)/ahci_read.o: kernel/x86_64/ahci_read.c kernel/x86_64/ahci.h \
+    kernel/x86_64/pci.h kernel/memory.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+
 $(BUILD)/pic.o: kernel/x86_64/pic.c kernel/x86_64/pic.h \
 	kernel/x86_64/exceptions.h kernel/x86_64/paging.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
@@ -160,6 +174,10 @@ run-64m-storage: run-64m
 .PHONY: run-64m-pci
 run-64m-pci:
 	$(MAKE) BUILD="$(BUILD)/pci" OPUS_TEST_PCI=1 run-64m-storage
+
+.PHONY: run-64m-read
+run-64m-read:
+	$(MAKE) BUILD="$(BUILD)/read" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 run-64m-storage
 
 .PHONY: run-64m
 run-64m: $(BUILD)/opus-64m.img

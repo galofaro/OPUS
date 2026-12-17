@@ -34,3 +34,41 @@ uint32_t pci_read_config32(uint8_t bus, uint8_t device,
     __asm__ volatile ("inl %w1, %0" : "=a"(value) : "d"(PCI_CONFIG_DATA));
     return value;
 }
+
+/* Skip absent functions and ignore the revision byte of present ones. */
+static int matches_class(struct pci_address address, uint32_t class_code)
+{
+    uint32_t identity = pci_read_config32(address.bus, address.device,
+                                          address.function, 0x00);
+    if ((uint16_t)identity == UINT16_MAX)
+    {
+        return 0;
+    }
+
+    uint32_t info = pci_read_config32(address.bus, address.device,
+                                      address.function, 0x08);
+    return (info >> 8) == class_code;
+}
+
+/* Scan bus zero in device and function order, stopping at the first match. */
+int pci_find_class(uint32_t class_code, struct pci_address *result)
+{
+    if (!result || class_code > 0xffffffu)
+    {
+        return 0;
+    }
+
+    for (uint8_t device = 0; device < 32; ++device)
+    {
+        for (uint8_t function = 0; function < 8; ++function)
+        {
+            struct pci_address address = {0, device, function};
+            if (matches_class(address, class_code))
+            {
+                *result = address;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}

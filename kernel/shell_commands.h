@@ -3,7 +3,15 @@
 
 enum
 {
-    SHELL_BASE_REPLY_SIZE = 144 + 2 * 20
+#ifdef OPUS_TEST_READ
+    /* Six port lines with serials and geometry, plus the fixture result. */
+    SHELL_PORT_SPACE = 6 * 128 + 128,
+#elif defined(OPUS_TEST_PCI)
+    SHELL_PORT_SPACE = 6 * 40,
+#else
+    SHELL_PORT_SPACE = 0,
+#endif
+    SHELL_BASE_REPLY_SIZE = SHELL_PORT_SPACE + 144 + 2 * 20
         + 20 + (sizeof("\nDF STACK:  KIB (INCLUDED IN KERNEL)") - 1)
         + (sizeof("\nALLOCATED:  KIB TOTAL:  KIB") - 1),
 #ifdef OPUS_TEST_MEMMAP
@@ -31,7 +39,7 @@ struct shell_reply
 };
 
 #ifdef OPUS_TEST_PCI
-/* Format the QEMU controller identity for the startup diagnostic. */
+/* Format the saved QEMU controller and port inventory at startup. */
 void shell_pci_report(char output[static SHELL_REPLY_SIZE]);
 #endif
 

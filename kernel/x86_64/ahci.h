@@ -1,0 +1,52 @@
+#ifndef OPUS_AHCI_H
+#define OPUS_AHCI_H
+
+#include "pci.h"
+
+enum
+{
+    AHCI_Q35_PORTS = 6,
+    AHCI_PORT_BASE = 0x100,
+    AHCI_PORT_STRIDE = 0x80
+};
+
+struct ahci_port
+{
+    uint32_t status;
+    uint32_t signature;
+#ifdef OPUS_TEST_READ
+    char serial[21];
+    uint64_t sectors;
+    uint32_t sector_bytes;
+#endif
+};
+
+struct ahci_inventory
+{
+    struct pci_address address;
+    uint32_t identity;
+    uint32_t class_code;
+    uint32_t bar5;
+    uint32_t implemented;
+    struct ahci_port ports[AHCI_Q35_PORTS];
+    const char *error;
+#ifdef OPUS_TEST_READ
+    const char *read_error;
+    unsigned target;
+    unsigned matched;
+    int range_rejected;
+#endif
+};
+
+#ifdef OPUS_TEST_READ
+/* Run the read-only fixture check while the controller is mapped. */
+void ahci_check_read(uintptr_t base, struct ahci_inventory *report);
+#endif
+
+/* Inspect the Q35 controller once during boot with interrupts disabled. */
+void ahci_probe(void);
+
+/* Return the saved values after the temporary mapping has been removed. */
+const struct ahci_inventory *ahci_inventory(void);
+
+#endif

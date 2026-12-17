@@ -5,7 +5,7 @@
 #include "x86_64/exceptions.h"
 #include "x86_64/paging.h"
 #ifdef OPUS_TEST_PCI
-#include "x86_64/pci.h"
+#include "x86_64/ahci.h"
 #endif
 
 enum
@@ -53,6 +53,9 @@ static char *append_text(char output[], const char text[])
 }
 
 #ifdef OPUS_TEST_PCI
+/* Format the capacity and block size with the ordinary decimal helper. */
+static char *append_unsigned_decimal(char output[], uint64_t value);
+
 /* Append a fixed number of hexadecimal digits, including leading zeros. */
 static char *append_hex(char *end, uint32_t value, unsigned digits)
 {
@@ -66,22 +69,122 @@ static char *append_hex(char *end, uint32_t value, unsigned digits)
     return end;
 }
 
-/* Compare one configuration read with QEMU's observed q35 SATA identity. */
+/* Decode link detection separately from the device signature. */
+static const char *port_description(const struct ahci_port *port)
+{
+    switch (port->status & 0xfu)
+    {
+        case 0: return "EMPTY";
+        case 1: return "PRESENT NO LINK";
+        case 4: return "OFFLINE";
+        case 3: break;
+        default: return "UNKNOWN STATUS";
+    }
+    switch (port->signature)
+    {
+        case 0x00000101: return "ATA";
+        case 0xeb140101: return "ATAPI";
+        default: return "LINK UP";
+    }
+}
+
+#ifdef OPUS_TEST_READ
+/* Show exactly which disk supplied the block and how many bytes matched. */
+static void show_read_result(char *end, const struct ahci_inventory *report)
+{
+    if (report->read_error)
+    {
+        end = append_text(end, "\nF5B FAIL ");
+        end = append_text(end, report->read_error);
+        end = append_text(end, "\nMATCHED BYTES ");
+        append_unsigned_decimal(end, report->matched);
+        return;
+    }
+    end = append_text(end, "\nOPUS-DATA PORT ");
+    end = append_hex(end, report->target, 2);
+    end = append_text(end, "\nLBA 8 MATCHED BYTES ");
+    end = append_unsigned_decimal(end, report->matched);
+    if (report->range_rejected && report->matched == 512)
+    {
+        append_text(end, "\nLBA 131072 REJECTED\nF5B READ PASS");
+    }
+    else
+    {
+        append_text(end, "\nF5B CHECK INCOMPLETE");
+    }
+}
+#endif
+
+/* Report the boot snapshot after the invocation has cleared the screen. */
 void shell_pci_report(char output[static SHELL_REPLY_SIZE])
 {
-    uint32_t identity = pci_read_config32(0, 31, 2, 0);
+    const struct ahci_inventory *report = ahci_inventory();
+    struct pci_address address = report->address;
+    char *end = append_text(output, "PCI AHCI SEARCH\n");
+    if (report->error && !report->identity)
+    {
+        append_text(end, report->error);
+        return;
+    }
+
+    uint32_t identity = report->identity;
     uint16_t vendor = (uint16_t)identity;
     uint16_t device = (uint16_t)(identity >> 16);
 
-    char *end = append_text(output, "PCI CONFIGURATION TEST\n"
-                            "BUS 00  DEVICE 1F  FUNCTION 02\nIDENTITY ");
+    end = append_text(end, "BUS ");
+    end = append_hex(end, address.bus, 2);
+    end = append_text(end, "  DEVICE ");
+    end = append_hex(end, address.device, 2);
+    end = append_text(end, "  FUNCTION ");
+    end = append_hex(end, address.function, 2);
+    end = append_text(end, "\nCLASS ");
+    end = append_hex(end, report->class_code, 6);
+    end = append_text(end, "\nIDENTITY ");
     end = append_hex(end, identity, 8);
     end = append_text(end, "\nVENDOR ");
     end = append_hex(end, vendor, 4);
     end = append_text(end, "\nDEVICE ");
     end = append_hex(end, device, 4);
-    end = append_text(end, "\nPCI READ ");
-    append_text(end, identity == 0x29228086u ? "PASS" : "FAIL");
+    end = append_text(end, "\nBAR5 ");
+    end = append_hex(end, report->bar5, 8);
+    if (report->error)
+    {
+        append_text(append_text(end, "\n"), report->error);
+        return;
+    }
+    end = append_text(end, "\nQ35 AHCI CHECK PASS\nPORT MASK ");
+    end = append_hex(end, report->implemented, 8);
+    for (unsigned i = 0; i < AHCI_Q35_PORTS; ++i)
+    {
+        if (!(report->implemented & (1u << i)))
+        {
+            continue;
+        }
+        const struct ahci_port *port = &report->ports[i];
+        end = append_text(end, "\nPORT ");
+        end = append_hex(end, i, 2);
+        end = append_text(end, " ");
+        end = append_text(end, port_description(port));
+        if ((port->status & 0xfu) == 3)
+        {
+            end = append_text(end, " SIG ");
+            end = append_hex(end, port->signature, 8);
+        }
+#ifdef OPUS_TEST_READ
+        if (port->serial[0])
+        {
+            end = append_text(end, "\n  ");
+            end = append_text(end, port->serial);
+            end = append_text(end, " BLOCKS ");
+            end = append_unsigned_decimal(end, port->sectors);
+            end = append_text(end, " BYTES EACH ");
+            end = append_unsigned_decimal(end, port->sector_bytes);
+        }
+#endif
+    }
+#ifdef OPUS_TEST_READ
+    show_read_result(end, report);
+#endif
 }
 #endif
 
