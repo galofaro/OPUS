@@ -316,16 +316,21 @@ static void format_memory_reply(char output[])
 #endif
 }
 
-/* Run one shell command and return the reply to display. */
-const char *shell_run_command(const char command[],
-                              char output[static SHELL_REPLY_SIZE],
-                              unsigned columns)
+/* Return the reply and let the shell handle the screen and prompt. */
+struct shell_reply shell_run_command(const char command[],
+                                     char output[static SHELL_REPLY_SIZE],
+                                     unsigned columns)
 {
     const char *reply = command;
 
+    if (command_equals(command, "CLEAR"))
+    {
+        return (struct shell_reply){ .text = "", .clear_screen = 1 };
+    }
+
     if (command_equals(command, "HELP"))
     {
-        static const char help_list[] = "COMMANDS HELP VERSION MEMORY"
+        static const char help_list[] = "COMMANDS HELP VERSION MEMORY CLEAR"
 #ifdef OPUS_TEST_MEMMAP
         " MAP ALLOC FREE PAGECHECK OBJECTCHECK OBJECTFULL"
 #endif
@@ -430,5 +435,5 @@ const char *shell_run_command(const char command[],
         }
     }
 
-    return reply;
+    return (struct shell_reply){ .text = reply };
 }

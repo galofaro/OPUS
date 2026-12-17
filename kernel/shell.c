@@ -46,13 +46,18 @@ void shell_run_once(unsigned prompt_x)
 
 		if (ch == '\n')
 		{
-            const char *reply = shell_run_command(command, output, columns);
-
+            struct shell_reply reply =
+                shell_run_command(command, output, columns);
             unsigned next_y = prompt_y + ROW_STEP;
+            if (reply.clear_screen)
+            {
+                display_clear_screen();
+                next_y = PROMPT_Y;
+            }
 
             unsigned used = 0;
 
-            for (const char *p = reply; *p != '\0'; ++p)
+            for (const char *p = reply.text; *p != '\0'; ++p)
             {
                 if (*p == '\n' || used == columns)
                 {
@@ -76,7 +81,7 @@ void shell_run_once(unsigned prompt_x)
                 ++used;
             }
 
-            if (reply[0] != '\0')
+            if (reply.text[0] != '\0')
             {
                 next_y += ROW_STEP;
             }

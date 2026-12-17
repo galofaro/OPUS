@@ -156,6 +156,16 @@ get `CORE`. The emergency stack uses no allocator pages, so expect
 This checks the reservation. The double-fault test below checks the
 stack switch.
 
+## Check CLEAR in the Fundamentum 0.02.4 shell
+
+Run `make run-64m`. Submit `MEMORY` ten times to scroll the console.
+Enter `CLEAR`. Expect a blank screen with one fresh `>` at the original
+upper-left position. Repeat `CLEAR` and check that the prompt stays put.
+Type `HELX`, erase the X with Backspace, type P and press Enter. Expect
+`COMMANDS HELP VERSION MEMORY CLEAR` and another working prompt.
+Mixed-case `ClEaR` also clears the screen. `CLEARX` is an unknown command.
+Diagnostic builds list their additional commands after `CLEAR`.
+
 ## Check the timed invocation in Fundamentum 0.02.4
 
 Time from the first visible O in `Ora et Labora` until the invocation

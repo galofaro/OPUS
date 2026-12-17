@@ -17,9 +17,15 @@ enum
 #endif
 };
 
-/* Run a command. Its reply may refer to command, output, or static text. */
-const char *shell_run_command(const char command[],
-                              char output[static SHELL_REPLY_SIZE],
-                              unsigned columns);
+struct shell_reply
+{
+    const char *text;
+    int clear_screen;
+};
+
+/* The reply text may refer to command, output, or static text. */
+struct shell_reply shell_run_command(const char command[],
+                                     char output[static SHELL_REPLY_SIZE],
+                                     unsigned columns);
 
 #endif
