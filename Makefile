@@ -19,7 +19,12 @@ CFLAGS += -DOPUS_TEST_PCI
 OBJECTS += $(BUILD)/ahci.o
 ifeq ($(OPUS_TEST_READ), 1)
 CFLAGS += -DOPUS_TEST_READ
-OBJECTS += $(BUILD)/ahci_read.o
+OBJECTS += $(BUILD)/ahci_io.o
+ifeq ($(F5C),write)
+CFLAGS += -DOPUS_TEST_WRITE
+else ifeq ($(F5C),verify)
+CFLAGS += -DOPUS_TEST_VERIFY
+endif
 endif
 $(BUILD)/kernel.o $(BUILD)/shell_commands.o: kernel/x86_64/ahci.h \
     kernel/x86_64/pci.h
@@ -108,7 +113,7 @@ $(BUILD)/ahci.o: kernel/x86_64/ahci.c kernel/x86_64/ahci.h \
     kernel/x86_64/pci.h kernel/x86_64/paging.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
-$(BUILD)/ahci_read.o: kernel/x86_64/ahci_read.c kernel/x86_64/ahci.h \
+$(BUILD)/ahci_io.o: kernel/x86_64/ahci_io.c kernel/x86_64/ahci.h \
     kernel/x86_64/pci.h kernel/memory.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
@@ -164,6 +169,9 @@ $(BUILD)/opus-64m.img: $(BUILD)/BOOTX64-64M.EFI $(KERNEL) limine.conf Makefile |
 QEMU_FIRMWARE_DIR ?= $(shell brew --prefix qemu)/share/qemu
 
 STORAGE_IMAGE = build/storage/opus-data.img
+ifneq ($(filter write verify,$(F5C)),)
+override STORAGE_IMAGE = build/storage/f5c/opus-data.img
+endif
 STORAGE_DRIVE = -drive "if=none,id=opusdata,format=raw,file=$(STORAGE_IMAGE)" \
                 -device ide-hd,drive=opusdata,bus=ide.1,serial=OPUS-DATA
 
@@ -177,7 +185,21 @@ run-64m-pci:
 
 .PHONY: run-64m-read
 run-64m-read:
-	$(MAKE) BUILD="$(BUILD)/read" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 run-64m-storage
+	$(MAKE) BUILD="$(BUILD)/read" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 \
+	    F5C= run-64m-storage
+
+# Only the write build contains ATA write commands. The second invocation
+# reopens the same raw file first on the host and then in a fresh guest.
+.PHONY: run-64m-write run-64m-verify
+run-64m-write:
+	python3 tools/f5c.py prepare
+	$(MAKE) BUILD="$(BUILD)/write" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 \
+	    F5C=write run-64m-storage
+
+run-64m-verify:
+	python3 tools/f5c.py verify
+	$(MAKE) BUILD="$(BUILD)/verify" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 \
+	    F5C=verify run-64m-storage
 
 .PHONY: run-64m
 run-64m: $(BUILD)/opus-64m.img

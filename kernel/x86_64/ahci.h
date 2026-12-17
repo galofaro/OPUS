@@ -3,6 +3,10 @@
 
 #include "pci.h"
 
+#if defined(OPUS_TEST_WRITE) && defined(OPUS_TEST_VERIFY)
+#error "The F5c verifier must never include the writer"
+#endif
+
 enum
 {
     AHCI_Q35_PORTS = 6,
@@ -18,6 +22,7 @@ struct ahci_port
     char serial[21];
     uint64_t sectors;
     uint32_t sector_bytes;
+    int flush_ext;
 #endif
 };
 
@@ -31,7 +36,8 @@ struct ahci_inventory
     struct ahci_port ports[AHCI_Q35_PORTS];
     const char *error;
 #ifdef OPUS_TEST_READ
-    const char *read_error;
+    const char *io_error;
+    const char *phase;
     unsigned target;
     unsigned matched;
     int range_rejected;
@@ -39,8 +45,8 @@ struct ahci_inventory
 };
 
 #ifdef OPUS_TEST_READ
-/* Run the read-only fixture check while the controller is mapped. */
-void ahci_check_read(uintptr_t base, struct ahci_inventory *report);
+/* Run the selected QEMU fixture check while the controller is mapped. */
+void ahci_check_io(uintptr_t base, struct ahci_inventory *report);
 #endif
 
 /* Inspect the Q35 controller once during boot with interrupts disabled. */

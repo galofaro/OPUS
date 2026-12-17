@@ -92,11 +92,17 @@ static const char *port_description(const struct ahci_port *port)
 /* Show exactly which disk supplied the block and how many bytes matched. */
 static void show_read_result(char *end, const struct ahci_inventory *report)
 {
-    if (report->read_error)
+    if (report->io_error)
     {
+#if defined(OPUS_TEST_WRITE) || defined(OPUS_TEST_VERIFY)
+        end = append_text(end, "\nF5C FAIL ");
+        end = append_text(end, report->phase ? report->phase : "F5B CHECK");
+        end = append_text(end, " ");
+#else
         end = append_text(end, "\nF5B FAIL ");
-        end = append_text(end, report->read_error);
-        end = append_text(end, "\nMATCHED BYTES ");
+#endif
+        end = append_text(end, report->io_error);
+        end = append_text(end, "\nLBA 8 MATCHED BYTES ");
         append_unsigned_decimal(end, report->matched);
         return;
     }
@@ -106,11 +112,21 @@ static void show_read_result(char *end, const struct ahci_inventory *report)
     end = append_unsigned_decimal(end, report->matched);
     if (report->range_rejected && report->matched == 512)
     {
+#ifdef OPUS_TEST_WRITE
+        append_text(end, "\nLBA 16 WRITE AND FLUSH OK"
+                         "\nLBA 15 TO 17 READBACK OK"
+                         "\nQUIT QEMU THEN RUN make run-64m-verify");
+#elif defined(OPUS_TEST_VERIFY)
+        append_text(end, "\nLBA 16 MATCHED BYTES 512"
+                         "\nLBA 15 AND 17 SENTINELS OK"
+                         "\nF5C VERIFY PASS");
+#else
         append_text(end, "\nLBA 131072 REJECTED\nF5B READ PASS");
+#endif
     }
     else
     {
-        append_text(end, "\nF5B CHECK INCOMPLETE");
+        append_text(end, "\nBLOCK CHECK INCOMPLETE");
     }
 }
 #endif

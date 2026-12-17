@@ -20,7 +20,7 @@ static uint32_t read_register(uintptr_t base, unsigned offset)
     return *(const volatile uint32_t *)(base + offset);
 }
 
-/* Inspect the ports and run any requested read before unmapping BAR5. */
+/* Inspect the ports and run the selected diagnostic before unmapping BAR5. */
 static int inspect_ports(uintptr_t base)
 {
     uint32_t control = read_register(base, HOST_CONTROL);
@@ -57,7 +57,7 @@ static int inspect_ports(uintptr_t base)
         }
     }
 #ifdef OPUS_TEST_READ
-    ahci_check_read(base, &inventory);
+    ahci_check_io(base, &inventory);
 #endif
     return 1;
 }

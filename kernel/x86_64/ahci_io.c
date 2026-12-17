@@ -15,6 +15,11 @@ enum
     PORT_ERRORS = 0x7d800000u,
     POLL_LIMIT = 1000000,
     IDENTIFY = 0xec, READ_DMA_EXT = 0x25,
+#ifdef OPUS_TEST_WRITE
+    WRITE_DMA_EXT = 0x35, FLUSH_CACHE_EXT = 0xea,
+    HEADER_WRITE = 1u << 6,
+#endif
+    SCRATCH_LBA = 16,
     BLOCK_BYTES = 512, FIXTURE_BLOCKS = 131072, FIXTURE_LBA = 8
 };
 
@@ -64,7 +69,15 @@ static int stop_port(volatile uint32_t *port)
     return wait_clear(&port[CMD], RECEIVING);
 }
 
-/* Build one register FIS and one physical region descriptor for a read. */
+#if defined(OPUS_TEST_WRITE) || defined(OPUS_TEST_VERIFY)
+/* Two 256-byte ramps with alternating bits inverted. */
+static uint8_t scratch_byte(unsigned i)
+{
+    return (uint8_t)(i ^ 0xa5u);
+}
+#endif
+
+/* Build slot zero. Only data commands need a physical region descriptor. */
 static void prepare(struct transfer *dma, unsigned opcode, uint64_t lba)
 {
     volatile struct dma_page *page = dma->page;
@@ -72,23 +85,38 @@ static void prepare(struct transfer *dma, unsigned opcode, uint64_t lba)
     {
         ((volatile uint8_t *)page)[i] = 0;
     }
-    /* Five FIS words, device-to-host direction, one descriptor. */
-    page->list[0] = (1u << 16) | 5u;
+    page->list[0] = 5u;
     page->list[2] = dma->physical + offsetof(struct dma_page, table);
     page->table[0] = 0x8027u | (opcode << 16);
-    if (opcode == READ_DMA_EXT)
+#ifdef OPUS_TEST_WRITE
+    if (opcode == FLUSH_CACHE_EXT)
+    {
+        return;
+    }
+    if (opcode == WRITE_DMA_EXT)
+    {
+        page->list[0] |= HEADER_WRITE;
+        for (unsigned i = 0; i < BLOCK_BYTES; ++i)
+        {
+            page->data[i] = scratch_byte(i);
+        }
+    }
+#endif
+    if (opcode != IDENTIFY)
     {
         page->table[1] = (1u << 30) | (lba & 0xffffffu);
         page->table[2] = (lba >> 24) & 0xffffffu;
         page->table[3] = 1;
     }
     /* The first PRD starts at byte 128. Its byte count is zero based. */
+    page->list[0] |= 1u << 16;
     page->table[32] = dma->physical + offsetof(struct dma_page, data);
     page->table[35] = BLOCK_BYTES - 1;
 }
 
 /* Poll for slot retirement, checking both transport and device errors. */
-static const char *issue(volatile uint32_t *port, struct transfer *dma)
+static const char *issue(volatile uint32_t *port, struct transfer *dma,
+                         unsigned expected_bytes)
 {
     if (!wait_clear(&port[TFD], BUSY_OR_DRQ))
     {
@@ -110,7 +138,7 @@ static const char *issue(volatile uint32_t *port, struct transfer *dma)
             {
                 return "ATA STATUS ERROR";
             }
-            return dma->page->list[1] == BLOCK_BYTES ? 0 : "SHORT DMA";
+            return dma->page->list[1] == expected_bytes ? 0 : "DMA BYTE COUNT";
         }
         __asm__ volatile ("pause");
     }
@@ -122,6 +150,17 @@ static const char *transfer_one(uintptr_t base, unsigned index,
                                 struct transfer *dma, unsigned opcode,
                                 uint64_t lba)
 {
+    unsigned expected_bytes = BLOCK_BYTES;
+#ifdef OPUS_TEST_WRITE
+    if (opcode == WRITE_DMA_EXT && (index != 1 || lba != SCRATCH_LBA))
+    {
+        return "WRITE OUTSIDE SCRATCH BLOCK";
+    }
+    if (opcode == FLUSH_CACHE_EXT)
+    {
+        expected_bytes = 0;
+    }
+#endif
     volatile uint32_t *port = (volatile uint32_t *)
         (base + AHCI_PORT_BASE + index * AHCI_PORT_STRIDE);
     if (port[CI] || port[SACT] || !stop_port(port))
@@ -138,7 +177,7 @@ static const char *transfer_one(uintptr_t base, unsigned index,
     port[IS] = UINT32_MAX;
     port[CMD] |= RECEIVE;
     port[CMD] |= START;
-    const char *error = issue(port, dma);
+    const char *error = issue(port, dma, expected_bytes);
     /* Stopping the engine can clear CI. Remember incomplete DMA first. */
     int unfinished = port[CI] || port[SACT];
     if (!stop_port(port) || unfinished || port[CI] || port[SACT])
@@ -169,6 +208,8 @@ static int decode_identity(struct ahci_port *drive,
     {
         return 0;
     }
+    /* Word 83 bit 13 advertises FLUSH CACHE EXT. */
+    drive->flush_ext = (data[167] & 0x20u) != 0;
     for (unsigned i = 0; i < 8; ++i)
     {
         drive->sectors |= (uint64_t)data[200 + i] << (8 * i);
@@ -292,29 +333,106 @@ static const char *check_fixture(uintptr_t base, struct ahci_inventory *report,
     return 0;
 }
 
+#if defined(OPUS_TEST_WRITE) || defined(OPUS_TEST_VERIFY)
+/* Check every byte, using the two sentinels and the scratch block's phase. */
+static const char *check_window(uintptr_t base, struct ahci_inventory *report,
+                                struct transfer *dma, int written)
+{
+    static const char markers[3][17] = {
+        "OPUS-F5C-LEFT---", "OPUS-F5C-UNUSED-", "OPUS-F5C-RIGHT--"
+    };
+    static const char *const mismatch[] = {
+        "LBA 15 SENTINEL", "LBA 16 PATTERN", "LBA 17 SENTINEL"
+    };
+    for (unsigned block = 0; block < 3; ++block)
+    {
+        unsigned lba = SCRATCH_LBA - 1 + block;
+        const char *error = read_block(base, report, dma, lba);
+        if (error)
+        {
+            return error;
+        }
+        for (unsigned i = 0; i < BLOCK_BYTES; ++i)
+        {
+            uint8_t expected = written && lba == SCRATCH_LBA
+                ? scratch_byte(i) : (uint8_t)markers[block][i % 16];
+            if (dma->page->data[i] != expected)
+            {
+                return mismatch[block];
+            }
+        }
+    }
+    return 0;
+}
+
+/* The verify build can only read. The writer requires the pristine fixture. */
+static const char *check_scratch(uintptr_t base, struct ahci_inventory *report,
+                                 struct transfer *dma)
+{
+    report->phase = "TARGET";
+    if (report->target != 1)
+    {
+        return "EXPECTED OPUS-DATA ON PORT 01";
+    }
+#ifdef OPUS_TEST_WRITE
+    if (!report->ports[report->target].flush_ext)
+    {
+        return "FLUSH CACHE EXT UNSUPPORTED";
+    }
+    report->phase = "PREFLIGHT";
+    const char *error = check_window(base, report, dma, 0);
+    if (error)
+    {
+        return error;
+    }
+    report->phase = "WRITE";
+    error = transfer_one(base, report->target, dma, WRITE_DMA_EXT, SCRATCH_LBA);
+    if (error)
+    {
+        return error;
+    }
+    report->phase = "FLUSH";
+    error = transfer_one(base, report->target, dma, FLUSH_CACHE_EXT, 0);
+    if (error)
+    {
+        return error;
+    }
+#endif
+    report->phase = "READBACK";
+    return check_window(base, report, dma, 1);
+}
+#endif
+
 /* Reuse a single low physical frame, retaining it if DMA may still run. */
-void ahci_check_read(uintptr_t base, struct ahci_inventory *report)
+void ahci_check_io(uintptr_t base, struct ahci_inventory *report)
 {
     uint64_t offset;
     if (!memory_read_direct_map_offset(&offset))
     {
-        report->read_error = "DIRECT MAP UNAVAILABLE";
+        report->io_error = "DIRECT MAP UNAVAILABLE";
         return;
     }
     uint64_t frame = memory_allocate_page();
     if (!frame)
     {
-        report->read_error = "NO DMA PAGE";
+        report->io_error = "NO DMA PAGE";
         return;
     }
     struct transfer dma = {
         (volatile struct dma_page *)(uintptr_t)(offset + frame),
         (uint32_t)frame, 0
     };
-    report->read_error = frame > UINT32_MAX ? "DMA PAGE ABOVE 4 GIB"
-                                           : check_fixture(base, report, &dma);
+    report->io_error = frame > UINT32_MAX ? "DMA PAGE ABOVE 4 GIB"
+                                         : check_fixture(base, report, &dma);
+#if defined(OPUS_TEST_WRITE) || defined(OPUS_TEST_VERIFY)
+    if (!report->io_error)
+    {
+        report->io_error = check_scratch(base, report, &dma);
+    }
+#endif
     if (!dma.retain && !memory_release_page(frame))
     {
-        report->read_error = "DMA PAGE RELEASE FAILED";
+        report->phase = "CLEANUP";
+        report->io_error = "DMA PAGE RELEASE FAILED";
     }
 }
