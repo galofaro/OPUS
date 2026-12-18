@@ -20,6 +20,9 @@ OBJECTS += $(BUILD)/ahci.o
 ifeq ($(OPUS_TEST_READ), 1)
 CFLAGS += -DOPUS_TEST_READ
 OBJECTS += $(BUILD)/ahci_io.o
+ifeq ($(OPUS_TEST_MISSING), 1)
+CFLAGS += -DOPUS_TEST_MISSING
+endif
 ifeq ($(F5C),write)
 CFLAGS += -DOPUS_TEST_WRITE
 else ifeq ($(F5C),verify)
@@ -200,6 +203,12 @@ run-64m-verify:
 	python3 tools/f5c.py verify
 	$(MAKE) BUILD="$(BUILD)/verify" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 \
 	    F5C=verify run-64m-storage
+
+# Exercise the normal disk search with only the snapshot boot disk attached.
+.PHONY: run-64m-missing
+run-64m-missing:
+	$(MAKE) BUILD="$(BUILD)/missing" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 \
+	    OPUS_TEST_MISSING=1 F5C= QEMU_STORAGE= run-64m
 
 .PHONY: run-64m
 run-64m: $(BUILD)/opus-64m.img

@@ -7,11 +7,24 @@
 #error "The F5c verifier must never include the writer"
 #endif
 
+#if defined(OPUS_TEST_MISSING) && \
+    (defined(OPUS_TEST_WRITE) || defined(OPUS_TEST_VERIFY))
+#error "The missing-disk diagnostic must run separately from F5c"
+#endif
+
 enum
 {
     AHCI_Q35_PORTS = 6,
     AHCI_PORT_BASE = 0x100,
-    AHCI_PORT_STRIDE = 0x80
+    AHCI_PORT_STRIDE = 0x80,
+    AHCI_POLL_LIMIT = 1000000
+};
+
+struct ahci_io_stats
+{
+    unsigned longest_wait;
+    unsigned identify_commands;
+    unsigned block_commands;
 };
 
 struct ahci_port
@@ -36,6 +49,8 @@ struct ahci_inventory
     struct ahci_port ports[AHCI_Q35_PORTS];
     const char *error;
 #ifdef OPUS_TEST_READ
+    struct ahci_io_stats stats;
+    int target_missing;
     const char *io_error;
     const char *phase;
     unsigned target;

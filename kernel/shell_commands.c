@@ -88,7 +88,39 @@ static const char *port_description(const struct ahci_port *port)
     }
 }
 
-#ifdef OPUS_TEST_READ
+#ifdef OPUS_TEST_MISSING
+/* Distinguish a missing data disk from an unexpected controller failure. */
+static void show_read_result(char *end, const struct ahci_inventory *report)
+{
+    const struct ahci_io_stats *stats = &report->stats;
+    if (!report->io_error)
+    {
+        append_text(end, "\nF5D UNEXPECTED RESULT: DATA DISK PRESENT");
+        return;
+    }
+    end = append_text(end, "\nF5D STORAGE ERROR ");
+    end = append_text(end, report->io_error);
+    end = append_text(end, "\nIDENTIFY COMMANDS ");
+    end = append_unsigned_decimal(end, stats->identify_commands);
+    end = append_text(end, "\nBLOCK COMMANDS ");
+    end = append_unsigned_decimal(end, stats->block_commands);
+    end = append_text(end, "\nLONGEST WAIT ");
+    end = append_unsigned_decimal(end, stats->longest_wait);
+    end = append_text(end, " OF ");
+    end = append_unsigned_decimal(end, AHCI_POLL_LIMIT);
+    end = append_text(end, " POLLS");
+
+    if (report->target_missing && stats->identify_commands == 1 &&
+        report->ports[0].serial[0] &&
+        !stats->block_commands && stats->longest_wait &&
+        stats->longest_wait <= AHCI_POLL_LIMIT)
+    {
+        append_text(end, "\nF5D EXPECTED ERROR");
+        return;
+    }
+    append_text(end, "\nF5D UNEXPECTED RESULT");
+}
+#elif defined(OPUS_TEST_READ)
 /* Show exactly which disk supplied the block and how many bytes matched. */
 static void show_read_result(char *end, const struct ahci_inventory *report)
 {
@@ -168,7 +200,11 @@ void shell_pci_report(char output[static SHELL_REPLY_SIZE])
         append_text(append_text(end, "\n"), report->error);
         return;
     }
+#ifdef OPUS_TEST_MISSING
+    end = append_text(end, "\nPORT MASK ");
+#else
     end = append_text(end, "\nQ35 AHCI CHECK PASS\nPORT MASK ");
+#endif
     end = append_hex(end, report->implemented, 8);
     for (unsigned i = 0; i < AHCI_Q35_PORTS; ++i)
     {

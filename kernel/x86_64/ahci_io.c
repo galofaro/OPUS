@@ -13,7 +13,6 @@ enum
     RECEIVING = 1u << 14, RUNNING = 1u << 15,
     BUSY_OR_DRQ = 0x88, ERROR_OR_FAULT = 0x21,
     PORT_ERRORS = 0x7d800000u,
-    POLL_LIMIT = 1000000,
     IDENTIFY = 0xec, READ_DMA_EXT = 0x25,
 #ifdef OPUS_TEST_WRITE
     WRITE_DMA_EXT = 0x35, FLUSH_CACHE_EXT = 0xea,
@@ -40,13 +39,29 @@ struct transfer
 {
     volatile struct dma_page *page;
     uint32_t physical;
+    struct ahci_io_stats *stats;
     int retain;
 };
 
-/* Timer interrupts are still masked during the temporary device mapping. */
-static int wait_clear(volatile uint32_t *reg, uint32_t mask)
+/* Timer interrupts are masked here, so bound each wait by register polls. */
+static int begin_poll(struct transfer *dma, unsigned attempt)
 {
-    for (unsigned i = 0; i < POLL_LIMIT; ++i)
+    if (attempt > AHCI_POLL_LIMIT)
+    {
+        return 0;
+    }
+    if (attempt > dma->stats->longest_wait)
+    {
+        dma->stats->longest_wait = attempt;
+    }
+    return 1;
+}
+
+/* Wait for the requested status bits to clear within one poll budget. */
+static int wait_clear(struct transfer *dma, volatile uint32_t *reg,
+                      uint32_t mask)
+{
+    for (unsigned i = 1; begin_poll(dma, i); ++i)
     {
         if (!(*reg & mask))
         {
@@ -58,15 +73,15 @@ static int wait_clear(volatile uint32_t *reg, uint32_t mask)
 }
 
 /* Stop command processing before stopping received FIS writes. */
-static int stop_port(volatile uint32_t *port)
+static int stop_port(volatile uint32_t *port, struct transfer *dma)
 {
     port[CMD] &= ~START;
-    if (!wait_clear(&port[CMD], RUNNING))
+    if (!wait_clear(dma, &port[CMD], RUNNING))
     {
         return 0;
     }
     port[CMD] &= ~RECEIVE;
-    return wait_clear(&port[CMD], RECEIVING);
+    return wait_clear(dma, &port[CMD], RECEIVING);
 }
 
 #if defined(OPUS_TEST_WRITE) || defined(OPUS_TEST_VERIFY)
@@ -116,15 +131,23 @@ static void prepare(struct transfer *dma, unsigned opcode, uint64_t lba)
 
 /* Poll for slot retirement, checking both transport and device errors. */
 static const char *issue(volatile uint32_t *port, struct transfer *dma,
-                         unsigned expected_bytes)
+                         unsigned opcode, unsigned expected_bytes)
 {
-    if (!wait_clear(&port[TFD], BUSY_OR_DRQ))
+    if (!wait_clear(dma, &port[TFD], BUSY_OR_DRQ))
     {
         return "DEVICE BUSY";
     }
     __asm__ volatile ("sfence" ::: "memory");
     port[CI] = 1;
-    for (unsigned i = 0; i < POLL_LIMIT; ++i)
+    if (opcode == IDENTIFY)
+    {
+        ++dma->stats->identify_commands;
+    }
+    else if (expected_bytes != 0)
+    {
+        ++dma->stats->block_commands;
+    }
+    for (unsigned i = 1; begin_poll(dma, i); ++i)
     {
         uint32_t pending = port[CI];
         if (port[IS] & PORT_ERRORS)
@@ -163,7 +186,7 @@ static const char *transfer_one(uintptr_t base, unsigned index,
 #endif
     volatile uint32_t *port = (volatile uint32_t *)
         (base + AHCI_PORT_BASE + index * AHCI_PORT_STRIDE);
-    if (port[CI] || port[SACT] || !stop_port(port))
+    if (port[CI] || port[SACT] || !stop_port(port, dma))
     {
         return "PORT NOT IDLE";
     }
@@ -177,10 +200,10 @@ static const char *transfer_one(uintptr_t base, unsigned index,
     port[IS] = UINT32_MAX;
     port[CMD] |= RECEIVE;
     port[CMD] |= START;
-    const char *error = issue(port, dma, expected_bytes);
+    const char *error = issue(port, dma, opcode, expected_bytes);
     /* Stopping the engine can clear CI. Remember incomplete DMA first. */
     int unfinished = port[CI] || port[SACT];
-    if (!stop_port(port) || unfinished || port[CI] || port[SACT])
+    if (!stop_port(port, dma) || unfinished || port[CI] || port[SACT])
     {
         dma->retain = 1;
         return error ? error : "DMA STOP FAILED";
@@ -245,6 +268,8 @@ static int is_target(const char *serial)
     return 1;
 }
 
+static const char missing_target[] = "OPUS-DATA MISSING";
+
 /* Identify all ATA disks before choosing the only permitted data disk. */
 static const char *identify(uintptr_t base, struct ahci_inventory *report,
                             struct transfer *dma)
@@ -278,7 +303,7 @@ static const char *identify(uintptr_t base, struct ahci_inventory *report,
     }
     if (report->target == AHCI_Q35_PORTS)
     {
-        return "OPUS-DATA MISSING";
+        return missing_target;
     }
     const struct ahci_port *disk = &report->ports[report->target];
     if (disk->sectors != FIXTURE_BLOCKS || disk->sector_bytes != BLOCK_BYTES)
@@ -419,8 +444,9 @@ void ahci_check_io(uintptr_t base, struct ahci_inventory *report)
         return;
     }
     struct transfer dma = {
-        (volatile struct dma_page *)(uintptr_t)(offset + frame),
-        (uint32_t)frame, 0
+        .page = (volatile struct dma_page *)(uintptr_t)(offset + frame),
+        .physical = (uint32_t)frame,
+        .stats = &report->stats
     };
     report->io_error = frame > UINT32_MAX ? "DMA PAGE ABOVE 4 GIB"
                                          : check_fixture(base, report, &dma);
@@ -435,4 +461,6 @@ void ahci_check_io(uintptr_t base, struct ahci_inventory *report)
         report->phase = "CLEANUP";
         report->io_error = "DMA PAGE RELEASE FAILED";
     }
+    /* A cleanup failure must take precedence over the expected error. */
+    report->target_missing = report->io_error == missing_target;
 }
