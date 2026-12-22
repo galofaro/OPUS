@@ -350,6 +350,77 @@ kernel, 64 KiB stack, 112 KiB total, zero allocated and a 1,228,800-byte
 framebuffer. Shell and reboot checks passed. Arch booted normally after
 power-off and USB removal.
 
+## Inspect SATA ports 0 and 5 in 64 MiB QEMU
+
+Run `make run-64m-ahci-ports` for an isolated 0.02.7 diagnostic with
+a snapshot boot disk on port 0 and a virtual CD drive without media on
+port 5. No data image is required. To build without booting, use
+`make ahci-ports-kernel`. Both targets rebuild in `build/ahci-ports/`.
+The separate `ahci-regs` directory retains the register-only kernel.
+
+The port build adds `OPUS_TEST_AHCI_PORTS` to the PCI and global register
+checks. It excludes the Q35 I/O path. It checks each selected port's PI
+bit, then reads PxSSTS. Only an established, active link (DET 3, IPM 1)
+allows a PxSIG read. The status fields are hexadecimal. DET describes
+device detection, SPD the negotiated speed and IPM the interface power
+state. See [AHCI §§3.3.9–10](https://www.intel.com/content/dam/www/public/us/en/documents/technical-specifications/serial-ata-ahci-spec-rev1-3-1.pdf#page=37).
+
+QEMU 11.1.3 q35 reported PI `0000003F` and the following two ports.
+
+```text
+SATA PORT DISCOVERY
+PORT 00 SSTS 00000113 DET 3 SPD 1 IPM 1
+  SIG 00000101 ATA
+PORT 05 SSTS 00000113 DET 3 SPD 1 IPM 1
+  SIG EB140101 ATAPI
+```
+
+Check that the prompt responds to `VERSION`, `HELP` and `MEMORY`, with
+zero allocated KiB. After building the diagnostic, boot the same image
+without the CD drive to check the empty-port case.
+
+```zsh
+make BUILD=build/ahci-ports OPUS_TEST_PCI=1 OPUS_TEST_AHCI_REGS=1 \
+    OPUS_TEST_AHCI_PORTS=1 QEMU_STORAGE= run-64m
+```
+
+Expect `NO DEVICE DETECTED` on port 5.
+An unimplemented port is skipped. An inactive link or an unavailable
+signature leaves the device type unresolved. These are controller
+observations only. The diagnostic never requests a drive model, reads
+sectors or starts a port.
+
+### T440p SATA port discovery checkpoint
+
+The owner designated `0.02.7` as a hardware checkpoint on December 22,
+2026. The tested build was the isolated `make ahci-ports-kernel` diagnostic.
+The owner verified the ELF on the dedicated USB byte for byte and booted
+with stock Limine. SHA-256 of `build/ahci-ports/opus.elf` was
+`eda4998ea299e57b2a9446cf6b3c589a918de9f20b4de39369eb17183c3531e6`.
+
+The Intel controller at `00:1f.2` reported the same global registers as
+the 0.02.6 diagnostic, including PI `00000021`. The cold boot showed
+both links active.
+
+```text
+SATA PORT DISCOVERY
+PORT 00 SSTS 00000133 DET 3 SPD 3 IPM 1
+  SIG 00000101 ATA
+PORT 05 SSTS 00000113 DET 3 SPD 1 IPM 1
+  SIG EB140101 ATAPI
+```
+
+The warm boot reproduced both signatures and negotiated link speeds,
+6 Gbit/s on port 0 and 1.5 Gbit/s on port 5. The signatures identify
+device classes. OPUS issued no ATA commands and did not identify drive
+models or access sectors.
+
+Startup took about four seconds with three flashes. VERSION reported
+`OPUS FUNDAMENTUM 0.02.7`. MEMORY showed a 48 KiB kernel, 64 KiB stack,
+112 KiB total, zero allocated and a 1,228,800-byte framebuffer. Keyboard,
+shell, scrolling, CLEAR, reboot cancellation and confirmed restart passed.
+Arch booted normally after power-off and USB removal.
+
 ## Mount a SCRIN reference image in 64 MiB QEMU (F6b)
 
 Run `make check-scrin` from the project root. This builds both C tools,

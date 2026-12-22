@@ -14,6 +14,12 @@ OBJECTS += $(BUILD)/gdt.o $(BUILD)/gdt_entry.o \
            $(BUILD)/timer_entry.o $(BUILD)/pit.o $(BUILD)/paging.o \
            $(BUILD)/exceptions.o $(BUILD)/exceptions_entry.o $(BUILD)/pic.o
 OBJECTS += $(BUILD)/pci.o
+ifeq ($(OPUS_TEST_AHCI_PORTS),1)
+ifneq ($(OPUS_TEST_AHCI_REGS),1)
+$(error SATA port discovery requires OPUS_TEST_AHCI_REGS=1)
+endif
+CFLAGS += -DOPUS_TEST_AHCI_PORTS
+endif
 ifeq ($(OPUS_TEST_AHCI_REGS),1)
 ifneq ($(OPUS_TEST_PCI),1)
 $(error AHCI register discovery requires OPUS_TEST_PCI=1)
@@ -262,6 +268,19 @@ ahci-regs-kernel:
 run-64m-ahci-regs:
 	$(MAKE) -B BUILD="$(AHCI_REGS_BUILD)" OPUS_TEST_PCI=1 \
 	    OPUS_TEST_AHCI_REGS=1 QEMU_STORAGE= run-64m
+
+# Keep the register-only checkpoint intact. Use an empty virtual CD drive
+# on SATA port 5 alongside the snapshot boot disk on port 0.
+AHCI_PORTS_BUILD = $(BUILD)/ahci-ports
+AHCI_PORTS_FLAGS = OPUS_TEST_PCI=1 OPUS_TEST_AHCI_REGS=1 OPUS_TEST_AHCI_PORTS=1
+.PHONY: ahci-ports-kernel run-64m-ahci-ports
+ahci-ports-kernel:
+	$(MAKE) -B BUILD="$(AHCI_PORTS_BUILD)" $(AHCI_PORTS_FLAGS) \
+	    "$(AHCI_PORTS_BUILD)/opus-64m.img"
+
+run-64m-ahci-ports:
+	$(MAKE) -B BUILD="$(AHCI_PORTS_BUILD)" $(AHCI_PORTS_FLAGS) \
+	    QEMU_STORAGE="-device ide-cd,bus=ide.5" run-64m
 
 .PHONY: run-64m-read
 run-64m-read:

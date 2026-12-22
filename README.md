@@ -16,8 +16,7 @@ Genesis established the keyboard-driven shell and closed at `0.01.3` on the
 ThinkPad T440p. Fundamentum builds on that shell to give the kernel control
 over physical memory and hardware interrupts. The current development
 version is `0.02.7`. The latest T440p checkpoint is the
-[0.02.6 AHCI register diagnostic](BUILD.md#t440p-ahci-register-diagnostic--0026)
-at `e97bbc7`.
+[0.02.7 SATA port diagnostic](BUILD.md#t440p-sata-port-discovery-checkpoint).
 
 The `0.02.1` memory inventory ran in 64 MiB QEMU and on the T440p.
 In 64 MiB QEMU, `0.02.2` passed checks for independent page writes,
@@ -56,8 +55,10 @@ On the T440p, startup took about four seconds and a confirmed reboot
 returned to the shell after the owner selected the USB again.
 
 The 0.02.6 diagnostic read the T440p controller's global registers on cold
-and warm boots. Both reported ports 0 and 5 as implemented. The diagnostic
-issued no disk commands.
+and warm boots. Both reported ports 0 and 5 as implemented. The 0.02.7
+diagnostic observed ATA at 6 Gbit/s on port 0 and ATAPI at 1.5 Gbit/s on
+port 5. Both signatures and link speeds repeated on warm boot. Neither
+diagnostic issued disk commands.
 
 In 64 MiB QEMU, a separate [SCRIN diagnostic](BUILD.md#mount-a-scrin-reference-image-in-64-mib-qemu-f6b)
 mounts a prepared volume read-only through AHCI. It lists the root,

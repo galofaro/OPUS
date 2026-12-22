@@ -27,6 +27,34 @@ static uint32_t read_register(uintptr_t base, unsigned offset)
 #error "AHCI register discovery requires PCI without storage I/O"
 #endif
 
+#ifdef OPUS_TEST_AHCI_PORTS
+/* Sample only implemented ports. Leave inactive links undisturbed. */
+static void inspect_selected_ports(uintptr_t base)
+{
+    static const unsigned numbers[AHCI_SELECTED_PORTS] = {0, 5};
+    for (unsigned i = 0; i < AHCI_SELECTED_PORTS; ++i)
+    {
+        struct ahci_port *p = &inventory.selected[i];
+        p->number = numbers[i];
+        if (!(inventory.implemented & (1u << p->number)))
+        {
+            continue;
+        }
+
+        unsigned offset = AHCI_PORT_BASE + p->number * AHCI_PORT_STRIDE;
+        p->status = read_register(base, offset + PORT_STATUS);
+        unsigned det = p->status & 0xfu;
+        unsigned ipm = (p->status >> 8) & 0xfu;
+        if (det != 3 || ipm != 1)
+        {
+            continue;
+        }
+        p->signature = read_register(base, offset + PORT_SIGNATURE);
+        p->signature_read = 1;
+    }
+}
+#endif
+
 /* Snapshot global registers only. Report device errors through inventory
  * so the paging visitor can report mapping and cleanup failures separately. */
 static int inspect_registers(uintptr_t base)
@@ -63,7 +91,11 @@ static int inspect_registers(uintptr_t base)
     if (!count || count > limit)
     {
         inventory.error = "INVALID AHCI PORT MASK";
+        return 1;
     }
+#ifdef OPUS_TEST_AHCI_PORTS
+    inspect_selected_ports(base);
+#endif
     return 1;
 }
 #else

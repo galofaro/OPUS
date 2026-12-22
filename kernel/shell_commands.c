@@ -69,6 +69,70 @@ static char *append_hex(char *end, uint32_t value, unsigned digits)
     return end;
 }
 
+#if !defined(OPUS_TEST_AHCI_REGS) || defined(OPUS_TEST_AHCI_PORTS)
+/* Classify the device signature without inferring a drive model. */
+static const char *signature_type(uint32_t signature)
+{
+    switch (signature)
+    {
+        case 0x00000101: return "ATA";
+        case 0xeb140101: return "ATAPI";
+#ifdef OPUS_TEST_AHCI_PORTS
+        default: return "UNKNOWN";
+#else
+        default: return "LINK UP";
+#endif
+    }
+}
+#endif
+
+#ifdef OPUS_TEST_AHCI_PORTS
+/* Describe the observed link without treating a skipped read as zero. */
+static char *show_port(char *end, uint32_t mask, const struct ahci_port *p)
+{
+    end = append_text(end, "\nPORT ");
+    end = append_hex(end, p->number, 2);
+    if (!(mask & (1u << p->number)))
+    {
+        return append_text(end, " NOT IMPLEMENTED");
+    }
+    if (p->status == UINT32_MAX)
+    {
+        return append_text(end, " SSTS UNAVAILABLE");
+    }
+
+    unsigned det = p->status & 0xfu;
+    end = append_text(end, " SSTS ");
+    end = append_hex(end, p->status, 8);
+    end = append_text(end, " DET ");
+    end = append_hex(end, det, 1);
+    end = append_text(end, " SPD ");
+    end = append_hex(end, p->status >> 4, 1);
+    end = append_text(end, " IPM ");
+    end = append_hex(end, p->status >> 8, 1);
+    if (!p->signature_read)
+    {
+        switch (det)
+        {
+            case 0: return append_text(end, "\n  NO DEVICE DETECTED");
+            case 1: return append_text(end, "\n  PRESENT NO LINK");
+            case 3: return append_text(end, "\n  LINK NOT ACTIVE");
+            case 4: return append_text(end, "\n  OFFLINE");
+            default: return append_text(end, "\n  UNKNOWN STATUS");
+        }
+    }
+
+    end = append_text(end, "\n  SIG ");
+    end = append_hex(end, p->signature, 8);
+    if (!p->signature || p->signature == UINT32_MAX)
+    {
+        return append_text(end, " UNAVAILABLE");
+    }
+    end = append_text(end, " ");
+    return append_text(end, signature_type(p->signature));
+}
+#endif
+
 #ifdef OPUS_TEST_AHCI_REGS
 /* Print the validated snapshot after the controller has been unmapped. */
 static void show_registers(char *end, const struct ahci_inventory *report)
@@ -81,7 +145,15 @@ static void show_registers(char *end, const struct ahci_inventory *report)
     end = append_hex(end, report->implemented, 8);
     end = append_text(end, "\nVS  ");
     end = append_hex(end, report->version, 8);
+#ifdef OPUS_TEST_AHCI_PORTS
+    end = append_text(end, "\nSATA PORT DISCOVERY");
+    for (unsigned i = 0; i < AHCI_SELECTED_PORTS; ++i)
+    {
+        end = show_port(end, report->implemented, &report->selected[i]);
+    }
+#else
     append_text(end, "\nAHCI REGISTER CHECK PASS");
+#endif
 }
 #else
 /* Decode link detection separately from the device signature. */
@@ -95,12 +167,7 @@ static const char *port_description(const struct ahci_port *port)
         case 3: break;
         default: return "UNKNOWN STATUS";
     }
-    switch (port->signature)
-    {
-        case 0x00000101: return "ATA";
-        case 0xeb140101: return "ATAPI";
-        default: return "LINK UP";
-    }
+    return signature_type(port->signature);
 }
 #endif
 

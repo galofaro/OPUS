@@ -2,6 +2,15 @@
 #define OPUS_AHCI_H
 
 #include "pci.h"
+#ifdef OPUS_TEST_AHCI_PORTS
+#if !defined(OPUS_TEST_PCI) || !defined(OPUS_TEST_AHCI_REGS) || \
+    defined(OPUS_TEST_READ) || defined(OPUS_TEST_WRITE) || \
+    defined(OPUS_TEST_VERIFY) || defined(OPUS_TEST_MISSING) || \
+    defined(OPUS_TEST_SCRIN)
+#error "SATA port discovery requires the isolated AHCI register build"
+#endif
+#endif
+
 #ifdef OPUS_TEST_SCRIN
 #include "scrin.h"
 #if defined(OPUS_TEST_WRITE) || defined(OPUS_TEST_VERIFY) || \
@@ -22,6 +31,7 @@
 enum
 {
     AHCI_Q35_PORTS = 6,
+    AHCI_SELECTED_PORTS = 2,
     AHCI_PORT_BASE = 0x100,
     AHCI_PORT_STRIDE = 0x80,
     AHCI_POLL_LIMIT = 1000000
@@ -38,6 +48,10 @@ struct ahci_port
 {
     uint32_t status;
     uint32_t signature;
+#ifdef OPUS_TEST_AHCI_PORTS
+    unsigned number;
+    int signature_read;
+#endif
 #ifdef OPUS_TEST_READ
     char serial[21];
     uint64_t sectors;
@@ -61,6 +75,10 @@ struct ahci_inventory
     uint32_t control;
     uint32_t implemented;
     uint32_t version;
+#ifdef OPUS_TEST_AHCI_PORTS
+    /* Only the two selected ports, indexed by snapshot position. */
+    struct ahci_port selected[AHCI_SELECTED_PORTS];
+#endif
 #else
     uint32_t implemented;
     struct ahci_port ports[AHCI_Q35_PORTS];
