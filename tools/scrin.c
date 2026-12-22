@@ -10,6 +10,7 @@
 #include <string.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include "../kernel/scrin_target.h"
 
 enum
 {
@@ -45,7 +46,9 @@ enum
                   + (BLOCK_COUNT % BITMAP_BITS_PER_BLOCK != 0),
     BITMAP_BYTES = BITMAP_BLOCKS * BLOCK_BYTES,
     GENERATION_BLOCKS = 1 + BITMAP_BLOCKS + DIRECTORY_BLOCKS,
-    WELCOME_BLOCK = GENERATION_BLOCKS
+    WELCOME_BLOCK = GENERATION_BLOCKS,
+    BOUNDARY_BLOCK = WELCOME_BLOCK + 1,
+    BOUNDARY_BYTES = BLOCK_BYTES + 1
 };
 
 _Static_assert(BLOCK_COUNT > 2 * GENERATION_BLOCKS, "No SCRIN data blocks");
@@ -191,29 +194,33 @@ static void create_root_record(uint8_t *record)
     write_le32(record + RECORD_CRC_OFFSET, crc);
 }
 
-/* Build the reference Welcome.txt record for slot one under root. */
-static void create_welcome_record(uint8_t *record)
+/* Encode a root file with zero or one contiguous run of data blocks. */
+static void create_file_record(uint8_t *record, const char *name,
+                               unsigned start, size_t length, uint32_t crc)
 {
-    static const uint8_t name[] = "Welcome.txt";
-    const size_t length = sizeof welcome - 1;
-    uint8_t *extent = record + RECORD_EXTENTS_OFFSET;
-
     /* Parent ID zero selects root. Timestamps and padding stay zero. */
     memset(record, 0, RECORD_BYTES);
     record[RECORD_TYPE_OFFSET] = RECORD_FILE;
-    record[RECORD_NAME_LENGTH_OFFSET] = sizeof name - 1;
-    record[RECORD_EXTENT_COUNT_OFFSET] = 1;
+    record[RECORD_NAME_LENGTH_OFFSET] = strlen(name);
     write_le64(record + RECORD_LENGTH_OFFSET, length);
-    memcpy(record + RECORD_NAME_OFFSET, name, sizeof name - 1);
+    memcpy(record + RECORD_NAME_OFFSET, name, strlen(name));
+    if (length)
+    {
+        uint8_t *extent = record + RECORD_EXTENTS_OFFSET;
+        record[RECORD_EXTENT_COUNT_OFFSET] = 1;
+        write_le64(extent, start);
+        write_le32(extent + 8, 1 + (length - 1) / BLOCK_BYTES);
+    }
+    write_le32(record + RECORD_CONTENT_CRC_OFFSET, crc);
+    write_le32(record + RECORD_CRC_OFFSET, crc32(record, RECORD_BYTES));
+}
 
-    /* One extent contains an eight-byte start and a four-byte count. */
-    write_le64(extent, WELCOME_BLOCK);
-    write_le32(extent + 8, 1);
-
-    uint32_t content_crc = crc32(welcome, length);
-    write_le32(record + RECORD_CONTENT_CRC_OFFSET, content_crc);
-    uint32_t record_crc = crc32(record, RECORD_BYTES);
-    write_le32(record + RECORD_CRC_OFFSET, record_crc);
+/* Build the reference Welcome.txt record for slot one under root. */
+static void create_welcome_record(uint8_t *record)
+{
+    const size_t length = sizeof welcome - 1;
+    create_file_record(record, "Welcome.txt", WELCOME_BLOCK, length,
+                       crc32(welcome, length));
 }
 
 /* Build one block by its index within either reference directory. */
@@ -453,14 +460,16 @@ enum fixture
 {
     PREPARED, EMPTY, LOST_A, BAD_B, INVALID, VERSION, UUID_CONFLICT,
     DUPLICATE, CYCLE, DEPTH, OVERLAP, BITMAP, CONTENT, HISTORY, UNKNOWN,
-    BAD_FEATURE, BAD_GEOMETRY, BAD_RECORD, BAD_EXTENT, NEWER_A
+    BAD_FEATURE, BAD_GEOMETRY, BAD_RECORD, BAD_EXTENT, NEWER_A,
+    BOUNDARY, BAD_BOUNDARY, ALLOCATION, WRITABLE
 };
 
 static const char *const cases[] =
 {
     "prepared", "empty", "lost-a", "bad-b", "invalid", "version", "uuid",
     "duplicate", "cycle", "depth", "overlap", "bitmap", "content", "history",
-    "unknown", "feature", "geometry", "record", "extent", "newer-a"
+    "unknown", "feature", "geometry", "record", "extent", "newer-a",
+    "boundary", "bad-boundary", "allocation", "writable"
 };
 
 /* Make a structural fault in both tables before sealing their checksums. */
@@ -506,7 +515,13 @@ static void change_records(uint8_t *block, enum fixture test)
     }
 }
 
-/* Make one intact conflicting/unsupported header or damage its bytes. */
+/**
+ * change_header() - Apply fixture-specific identity and corruption rules
+ *
+ * @h:     Header block to modify and seal
+ * @test:  Selected fixture
+ * @slot:  Zero for A or one for B
+ */
 static void change_header(uint8_t *h, enum fixture test, unsigned slot)
 {
     if (slot == 1)
@@ -524,6 +539,14 @@ static void change_header(uint8_t *h, enum fixture test, unsigned slot)
     if (test == NEWER_A && slot == 0)
     {
         h[0x40] = 3;
+    }
+    if (test == WRITABLE)
+    {
+        memcpy(h + 0x10, scrin_rw_uuid, sizeof scrin_rw_uuid);
+    }
+    if (test == ALLOCATION || test == WRITABLE)
+    {
+        write_le64(h + 0x40, 3 + slot);
     }
     write_le32(h + 0x78, 0);
     write_le32(h + 0x78, crc32(h, SECTOR_BYTES));
@@ -553,17 +576,58 @@ static int put_block(int fd, unsigned index, const uint8_t *data)
     return 0;
 }
 
-/* Stream one directory in ascending order, then its bitmap and header. */
-static int put_generation(int fd, unsigned slot, enum fixture test)
+/* Seal the intended bytes before optionally corrupting the final byte. */
+static int put_boundary(int fd, enum fixture test, uint32_t *crc)
+{
+    uint8_t data[2 * BLOCK_BYTES] = {0};
+    for (unsigned i = 0; i < BLOCK_BYTES; ++i)
+    {
+        data[i] = 'A' + i % 26;
+    }
+    data[BLOCK_BYTES] = '!';
+    *crc = crc32(data, BOUNDARY_BYTES);
+    if (test == BAD_BOUNDARY)
+    {
+        data[BLOCK_BYTES] ^= 1;
+    }
+    return put_block(fd, BOUNDARY_BLOCK, data) ||
+           put_block(fd, BOUNDARY_BLOCK + 1, data + BLOCK_BYTES);
+}
+
+/**
+ * put_generation() - Write and verify one fixture metadata generation
+ *
+ * @fd:            New image descriptor
+ * @slot:          Zero for A or one for B
+ * @test:          Fixture layout and identity
+ * @boundary_crc:  Optional checksum of the two-block test file
+ *
+ * Return: Zero on success or -1 on a block error.
+ */
+static int put_generation(int fd, unsigned slot, enum fixture test,
+                          const uint32_t *boundary_crc)
 {
     bool prepared = test != EMPTY;
+    bool versions = test == ALLOCATION || test == WRITABLE;
     uint8_t block[BLOCK_BYTES];
     uint32_t crc = 0xFFFFFFFFu;
     unsigned start = slot ? BLOCK_COUNT - GENERATION_BLOCKS : 2;
     for (unsigned i = 0; i < DIRECTORY_BLOCKS; i++)
     {
         create_directory_block(block, i, prepared);
-        if (i == 0)
+        if (i == 0 && boundary_crc)
+        {
+            create_file_record(block + 2 * RECORD_BYTES, "Empty.txt", 0, 0, 0);
+            create_file_record(block + 3 * RECORD_BYTES, "Boundary.txt",
+                               BOUNDARY_BLOCK, BOUNDARY_BYTES, *boundary_crc);
+        }
+        else if (i == 0 && versions)
+        {
+            uint8_t value = 'A' + slot;
+            create_file_record(block + 2 * RECORD_BYTES, "Version.txt",
+                               WELCOME_BLOCK + 1 + slot, 1, crc32(&value, 1));
+        }
+        else if (i == 0)
         {
             change_records(block, test);
         }
@@ -578,6 +642,15 @@ static int put_generation(int fd, unsigned slot, enum fixture test)
         }
     }
     create_bitmap(block, prepared);
+    if (versions)
+    {
+        bitmap_set(block, WELCOME_BLOCK + 1 + slot);
+    }
+    if (boundary_crc)
+    {
+        bitmap_set(block, BOUNDARY_BLOCK);
+        bitmap_set(block, BOUNDARY_BLOCK + 1);
+    }
     if (test == BITMAP)
     {
         bitmap_set(block, WELCOME_BLOCK + 1);
@@ -591,7 +664,26 @@ static int put_generation(int fd, unsigned slot, enum fixture test)
     return put_block(fd, slot ? BLOCK_COUNT - 1 : 0, block);
 }
 
-/* Never reopen an existing image or device for writing. */
+/* Keep A's old file in block 19 and B's replacement in block 20. */
+static int put_versions(int fd)
+{
+    uint8_t data[BLOCK_BYTES] = {'A'};
+    if (put_block(fd, WELCOME_BLOCK + 1, data))
+    {
+        return 1;
+    }
+    data[0] = 'B';
+    return put_block(fd, WELCOME_BLOCK + 2, data);
+}
+
+/**
+ * fixture() - Create a new image without reopening existing destinations
+ *
+ * @kind:  Fixture name from the command line
+ * @path:  New image path, opened exclusively
+ *
+ * Return: Zero on success, one on failure or two for an unknown name.
+ */
 static int fixture(const char *kind, const char *path)
 {
     size_t count = sizeof cases / sizeof cases[0];
@@ -624,9 +716,16 @@ static int fixture(const char *kind, const char *path)
             data[0] ^= 1;
         }
     }
+    uint32_t crc;
+    uint32_t *boundary_crc = test == BOUNDARY || test == BAD_BOUNDARY
+                             ? &crc : NULL;
     int failed = ftruncate(fd, VOLUME_BYTES) ||
                  put_block(fd, WELCOME_BLOCK, data) ||
-                 put_generation(fd, 0, test) || put_generation(fd, 1, test) ||
+                 ((test == ALLOCATION || test == WRITABLE) &&
+                  put_versions(fd)) ||
+                 (boundary_crc && put_boundary(fd, test, boundary_crc)) ||
+                 put_generation(fd, 0, test, boundary_crc) ||
+                 put_generation(fd, 1, test, boundary_crc) ||
                  fsync(fd);
     if (close(fd) || failed)
     {

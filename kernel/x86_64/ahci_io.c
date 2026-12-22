@@ -254,7 +254,9 @@ static int decode_identity(struct ahci_port *drive,
     return drive->sectors && drive->sectors <= (UINT64_C(1) << 48);
 }
 
-#ifdef OPUS_TEST_SCRIN
+#ifdef OPUS_TEST_SCRIN_GUARD
+#define DATA_SERIAL "OPUS-SCRIN-RW"
+#elif defined(OPUS_TEST_SCRIN)
 #define DATA_SERIAL "OPUS-SCRIN"
 #else
 #define DATA_SERIAL "OPUS-DATA"
@@ -365,7 +367,97 @@ static const char *read_scrin(void *context, unsigned index, uint8_t *dest)
     return 0;
 }
 
-/* Mount and verify the sample file before releasing the controller. */
+#ifdef OPUS_TEST_SCRIN_REOPEN
+/* Check Welcome.txt against the prepared fixture in SCRIN section 14. */
+static const char *read_welcome(const struct scrin_volume *v,
+                                struct disk_reader *disk)
+{
+    static const uint8_t expected[] = "Ora et Labora\n";
+    uint8_t bytes[sizeof expected - 1] = {0};
+    int id = scrin_lookup(v, 0, "WELCOME.TXT");
+    if (id < 0)
+    {
+        return "WELCOME.TXT MISSING";
+    }
+    if (v->entries[id].length != sizeof bytes)
+    {
+        return "WELCOME.TXT LENGTH ERROR";
+    }
+    const char *error = scrin_read_file(v, id, read_scrin, disk,
+                                         bytes, sizeof bytes);
+    if (error)
+    {
+        return error;
+    }
+    for (unsigned i = 0; i < sizeof bytes; ++i)
+    {
+        if (bytes[i] != expected[i])
+        {
+            return "WELCOME.TXT BYTE MISMATCH";
+        }
+    }
+    return 0;
+}
+#endif
+
+#ifdef OPUS_TEST_SCRIN_BOUNDARY
+/* Check one file per mount. Leave room to detect a whole padded copy. */
+static const char *read_boundary(const struct scrin_volume *v,
+                                 struct disk_reader *disk, int empty)
+{
+    enum { GUARD = 0xA5, SECTORS = SCRIN_BLOCK_BYTES / BLOCK_BYTES };
+    uint8_t bytes[2 * SCRIN_BLOCK_BYTES + 2];
+    unsigned length = empty ? 0 : SCRIN_BLOCK_BYTES + 1;
+    int id = scrin_lookup(v, 0, empty ? "EMPTY.TXT" : "BOUNDARY.TXT");
+    if (id < 0 || v->entries[id].length != length)
+    {
+        return empty ? "EXPECTED EMPTY.TXT 0" : "EXPECTED BOUNDARY.TXT 4097";
+    }
+    for (unsigned i = 0; i < sizeof bytes; ++i)
+    {
+        bytes[i] = GUARD;
+    }
+    unsigned before = disk->report->stats.block_commands;
+    const char *error = scrin_read_file(v, id, read_scrin, disk,
+                                         bytes + 1, length);
+    if (error)
+    {
+        return error;
+    }
+    /* One directory block plus zero or two payload blocks. */
+    unsigned sectors = disk->report->stats.block_commands - before;
+    if (sectors != (empty ? 1 : 3) * SECTORS)
+    {
+        return "UNEXPECTED FILE READ COUNT";
+    }
+    for (unsigned i = 0; i < length; ++i)
+    {
+        uint8_t expected = i == SCRIN_BLOCK_BYTES ? '!' : 'A' + i % 26;
+        if (bytes[i + 1] != expected)
+        {
+            return "BOUNDARY.TXT BYTE MISMATCH";
+        }
+    }
+    for (unsigned i = length + 1; i < sizeof bytes; ++i)
+    {
+        if (bytes[i] != GUARD)
+        {
+            return "FILE BUFFER OVERRUN";
+        }
+    }
+    return bytes[0] == GUARD ? 0 : "FILE BUFFER UNDERRUN";
+}
+#endif
+
+/**
+ * check_fixture() - Run the selected SCRIN check within one AHCI visit
+ *
+ * @base:    Temporary controller mapping
+ * @report:  Disk inventory and output for the startup listing
+ * @dma:     Transfer context valid for this visit
+ *
+ * Return: Zero on success or a diagnostic error string.
+ */
 static const char *check_fixture(uintptr_t base, struct ahci_inventory *report,
                                  struct transfer *dma)
 {
@@ -376,22 +468,70 @@ static const char *check_fixture(uintptr_t base, struct ahci_inventory *report,
     }
     if (report->target != 1)
     {
-        return "EXPECTED OPUS-SCRIN ON PORT 01";
+        return "EXPECTED " DATA_SERIAL " ON PORT 01";
     }
+#ifdef OPUS_TEST_SCRIN_GUARD
+    if (!report->ports[1].flush_ext)
+    {
+        return "FLUSH CACHE EXT UNAVAILABLE";
+    }
+#endif
     struct disk_reader disk = {base, report, dma};
     struct scrin_volume *v = &report->volume;
     uint64_t sectors = report->ports[report->target].sectors;
-    error = scrin_mount(v, read_scrin, &disk,
-                        sectors / (SCRIN_BLOCK_BYTES / BLOCK_BYTES));
+#ifdef OPUS_TEST_SCRIN_PLAN
+    struct scrin_space space;
+    error = scrin_mount_space(v, read_scrin, &disk,
+                              sectors / (SCRIN_BLOCK_BYTES / BLOCK_BYTES),
+                              &space);
     if (!error)
     {
-        int id = scrin_lookup(v, 0, "WELCOME.TXT");
-        if (id >= 0)
+        error = scrin_check_plan(&space);
+    }
+#ifdef OPUS_TEST_SCRIN_SUCCESSOR
+    if (!error)
+    {
+        error = scrin_check_successor(v, &space, read_scrin, &disk);
+    }
+#endif
+#else
+    error = scrin_mount(v, read_scrin, &disk,
+                        sectors / (SCRIN_BLOCK_BYTES / BLOCK_BYTES));
+#endif
+    if (error)
+    {
+        return error;
+    }
+#ifdef OPUS_TEST_SCRIN_BOUNDARY
+    if (report->completed_reads)
+    {
+        return read_boundary(v, &disk, report->completed_reads == 1);
+    }
+#endif
+#ifdef OPUS_TEST_SCRIN_GUARD
+    /* Never advertise a clean target with corrupt current contents. */
+    for (unsigned i = 1; i < SCRIN_RECORDS; ++i)
+    {
+        if (v->entries[i].type == SCRIN_FILE)
         {
-            v->file_error = scrin_verify_file(v, id, read_scrin, &disk);
+            error = scrin_verify_file(v, i, read_scrin, &disk);
+            if (error)
+            {
+                return error;
+            }
         }
     }
-    return error;
+    return 0;
+#elif defined(OPUS_TEST_SCRIN_REOPEN)
+    return read_welcome(v, &disk);
+#else
+    int id = scrin_lookup(v, 0, "WELCOME.TXT");
+    if (id >= 0)
+    {
+        v->file_error = scrin_verify_file(v, id, read_scrin, &disk);
+    }
+    return 0;
+#endif
 }
 #else
 /* Compare the host's ascending and descending half-sector patterns. */

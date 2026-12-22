@@ -1,4 +1,7 @@
 #include "scrin.h"
+#ifdef OPUS_TEST_SCRIN_GUARD
+#include "scrin_target.h"
+#endif
 
 /* SCRIN 1.0, 64 MiB profile. All on-disk locations are volume relative. */
 enum
@@ -6,7 +9,7 @@ enum
     RECORD_BYTES = 256,
     PER_BLOCK = SCRIN_BLOCK_BYTES / RECORD_BYTES,
     DIR_BLOCKS = SCRIN_RECORDS / PER_BLOCK,
-    FIRST_DATA = 2 + DIR_BLOCKS,
+    FIRST_DATA = SCRIN_RESERVED,
     END_DATA = SCRIN_BLOCKS - FIRST_DATA,
     HEADER_BYTES = 512
 };
@@ -64,6 +67,22 @@ static uint32_t update(uint32_t crc, const uint8_t *p, unsigned bytes)
     }
     return crc;
 }
+
+#ifdef OPUS_TEST_SCRIN_SUCCESSOR
+/**
+ * scrin_crc_update() - Share the reader's CRC with the staging diagnostic
+ *
+ * @crc:   Running CRC, initially UINT32_MAX
+ * @data:  Input bytes in volume order
+ * @size:  Number of bytes to include
+ *
+ * Return: Running CRC to complement once after the final span.
+ */
+uint32_t scrin_crc_update(uint32_t crc, const uint8_t *data, unsigned size)
+{
+    return update(crc, data, size);
+}
+#endif
 
 /* Include four zero bytes in place of the object's own CRC field. */
 static int sealed(const uint8_t *p, unsigned length, unsigned offset)
@@ -312,7 +331,8 @@ static int valid_bitmap(void)
 
 /* Keep transport errors separate from a damaged metadata generation. */
 static const char *generation(struct scrin_volume *v, struct candidate *c,
-                              unsigned slot, scrin_reader read, void *context)
+                              unsigned slot, scrin_reader read, void *context,
+                              struct scrin_space *space)
 {
     const char *io = read(context, slot ? SCRIN_BLOCKS - 2 : 1, ownership);
     if (io)
@@ -323,6 +343,14 @@ static const char *generation(struct scrin_volume *v, struct candidate *c,
     {
         c->error = "BITMAP CRC";
         return 0;
+    }
+    /* claim() consumes ownership as it verifies the directory. */
+    if (space)
+    {
+        for (unsigned i = 0; i < sizeof space->used[slot]; ++i)
+        {
+            space->used[slot][i] = ownership[i];
+        }
     }
     unsigned start = slot ? END_DATA : 2;
     uint32_t crc = UINT32_MAX;
@@ -386,11 +414,36 @@ static const char *compare_headers(const struct candidate *a,
     return 0;
 }
 
-/* Validate the older table first so the newest index normally stays live. */
+/* Read-only callers need no retained bitmaps. */
 const char *scrin_mount(struct scrin_volume *v, scrin_reader read,
                         void *context, uint64_t blocks)
 {
+    return scrin_mount_space(v, read, context, blocks, 0);
+}
+
+/**
+ * scrin_mount_space() - Validate metadata and retain the newest index
+ *
+ * @v:        Output volume, usable only after success
+ * @read:     Read one volume-relative block
+ * @context:  Reader state valid throughout the mount
+ * @blocks:   Independently measured capacity in 4 KiB blocks
+ * @space:    Optional output bitmap pair for allocation planning
+ *
+ * Ordinary diagnostics can recover with one generation. The dedicated
+ * preflight also requires a matching fixture UUID and room to advance.
+ *
+ * Return: Zero on success or an error string with no usable generation.
+ */
+const char *scrin_mount_space(struct scrin_volume *v, scrin_reader read,
+                              void *context, uint64_t blocks,
+                              struct scrin_space *space)
+{
     struct candidate slots[2];
+    if (space)
+    {
+        space->generation = 0;
+    }
     v->generation = 0;
     v->file_error = 0;
     if (blocks != SCRIN_BLOCKS)
@@ -419,7 +472,7 @@ const char *scrin_mount(struct scrin_volume *v, scrin_reader read,
         unsigned slot = i ? newest : older;
         if (!slots[slot].error)
         {
-            error = generation(v, slots + slot, slot, read, context);
+            error = generation(v, slots + slot, slot, read, context, space);
             if (error)
             {
                 return error;
@@ -433,16 +486,38 @@ const char *scrin_mount(struct scrin_volume *v, scrin_reader read,
             return slots[newest].error;
         }
         /* A rejected newer table may have overwritten the scratch index. */
-        error = generation(v, slots + older, older, read, context);
+        error = generation(v, slots + older, older, read, context, space);
         if (error || slots[older].error)
         {
             return error ? error : slots[older].error;
         }
         newest = older;
     }
+#ifdef OPUS_TEST_SCRIN_GUARD
+    if (slots[0].error || slots[1].error)
+    {
+        return "TWO VALID GENERATIONS REQUIRED";
+    }
+    /* compare_headers already checked the two volume identities agree. */
+    for (unsigned i = 0; i < sizeof scrin_rw_uuid; ++i)
+    {
+        if (slots[newest].uuid[i] != scrin_rw_uuid[i])
+        {
+            return "WRONG SCRIN VOLUME UUID";
+        }
+    }
+    if (slots[newest].generation == UINT64_MAX)
+    {
+        return "GENERATION LIMIT";
+    }
+#endif
     v->slot = newest;
     v->warning = slots[1 - newest].error;
     v->generation = slots[newest].generation;
+    if (space && !v->warning)
+    {
+        space->generation = v->generation;
+    }
     return 0;
 }
 
@@ -464,14 +539,35 @@ int scrin_lookup(const struct scrin_volume *v, unsigned parent,
     return -1;
 }
 
-/* Read only validated runs, excluding allocation padding from the CRC. */
+/* Verify without retaining a copy of the contents. */
 const char *scrin_verify_file(const struct scrin_volume *v, unsigned id,
                               scrin_reader read, void *context)
+{
+    return scrin_read_file(v, id, read, context, 0, 0);
+}
+
+/* Copy only the live bytes of a block to the caller's scratch buffer. */
+static void copy_bytes(uint8_t *dest, unsigned bytes)
+{
+    for (unsigned i = 0; i < bytes; i++)
+    {
+        dest[i] = block[i];
+    }
+}
+
+/* Exclude allocation padding from both the output and the checksum. */
+const char *scrin_read_file(const struct scrin_volume *v, unsigned id,
+                            scrin_reader read, void *context,
+                            uint8_t *buffer, size_t capacity)
 {
     if (!v->generation || id >= SCRIN_RECORDS ||
         v->entries[id].type != SCRIN_FILE)
     {
         return "NOT A FILE";
+    }
+    if ((!buffer && capacity) || (buffer && v->entries[id].length > capacity))
+    {
+        return "INVALID FILE BUFFER";
     }
     unsigned start = v->slot ? END_DATA : 2;
     const char *io = read(context, start + id / PER_BLOCK, block);
@@ -509,6 +605,11 @@ const char *scrin_verify_file(const struct scrin_volume *v, unsigned id,
             }
             unsigned n = remaining < sizeof block ? remaining : sizeof block;
             crc = update(crc, block, n);
+            if (buffer)
+            {
+                copy_bytes(buffer, n);
+                buffer += n;
+            }
             remaining -= n;
         }
     }

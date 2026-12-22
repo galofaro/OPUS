@@ -424,7 +424,7 @@ Arch booted normally after power-off and USB removal.
 ## Mount a SCRIN reference image in 64 MiB QEMU (F6b)
 
 Run `make check-scrin` from the project root. This builds both C tools,
-runs the in-memory checks and creates 20 sparse images in a fresh directory
+runs the in-memory checks and creates 24 sparse images in a fresh directory
 under `build/`. It checks the reader's output, exit status and before/after
 SHA-256 for each image. The cases and expected results are in
 [`tools/scrin_cases.txt`](tools/scrin_cases.txt). The test retains the
@@ -467,6 +467,172 @@ separate fixture from the host test directory as
 warning and read-only generation A at 1. See [SCRIN §15](docs/SCRIN.md#15-acceptance-cases)
 for the other cases. Keep F5 fixtures and all physical devices separate.
 Use `make run-64m` for the ordinary shell regression.
+
+## Reopen SCRIN twice in 64 MiB QEMU (F6c)
+
+Use a separate prepared fixture. Run the first three commands once.
+The fixture tool refuses an existing destination. For later boots, check
+the saved image hash before reusing it.
+
+```zsh
+make scrin-tools
+mkdir -p build/storage/f6c
+build/scrin --fixture prepared build/storage/f6c/working.img
+shasum -a 256 build/storage/f6c/working.img
+make run-64m-scrin-reopen
+```
+
+The target rebuilds in `build/f6c-reopen/`. Both drives use snapshots.
+The Q35 guest identifies `OPUS-SCRIN` on port 1, mounts the volume and
+compares all 14 bytes of `Welcome.txt` with the [reference](docs/SCRIN.md#14-reference-images).
+It releases the DMA page and temporary mapping, checks allocator usage
+against the starting value and repeats the entire operation. Both visits
+run during boot with interrupts disabled. A failed visit stops the check.
+
+Expect these lines above the root listing and prompt.
+
+```text
+SCRIN 1.0 READ ONLY B GENERATION 2
+WELCOME.TXT ID 1 CONTENT OK
+F6C REOPEN 2 READS 14 BYTES EACH CLEANUP OK
+```
+
+Check that `MEMORY` reports zero allocated KiB. After quitting QEMU,
+verify that the data hash still matches the prepared image SHA-256
+`08830e5dba58dac5b42a75be08606aa133da3eb290d0f7729888989a3ee1be55`.
+Use `make scrin-reopen-kernel` to build just the diagnostic boot image.
+This check exercises read-only access. File changes remain pending.
+
+## Read empty and two-block SCRIN files in QEMU (F6c)
+
+Prepare a separate 64 MiB fixture once. The tool refuses to overwrite
+an existing file. Both QEMU drives use temporary snapshots.
+
+```zsh
+make scrin-tools
+mkdir -p build/storage/f6c
+build/scrin --fixture boundary build/storage/f6c/boundary.img
+build/scrin-check build/storage/f6c/boundary.img
+shasum -a 256 build/storage/f6c/boundary.img
+make run-64m-scrin-boundary
+```
+
+The diagnostic reopens the device and remounts SCRIN for each file.
+Block 18 holds `Welcome.txt`. Record 2 describes `Empty.txt` with no
+extents. Record 3 describes `Boundary.txt` with one two-block extent.
+Block 19 contains 4,096 bytes of repeated A–Z. Block 20 starts with
+`!` followed by 4,095 zero bytes. The guest checks the exact contents,
+sector counts and untouched guard bytes around each new file buffer.
+
+```text
+WELCOME.TXT ID 1 CONTENT OK
+EMPTY.TXT 0 BYTES GUARDS OK
+BOUNDARY.TXT 4097 BYTES CONTENT AND GUARDS OK
+F6C BOUNDARY 3 READS CLEANUP OK
+```
+
+Check that `MEMORY` reports zero allocated KiB. After quitting QEMU,
+verify the data image still has SHA-256
+`68fd442ed6ae5f44bc6a7ceafe5a9aa8a21cedb2729447fac0ff4399e5962cdb`.
+The build-only target is `make scrin-boundary-kernel`. The host suite
+also checks `bad-boundary`, which changes only byte 4,097 of the file
+and must produce a content CRC error.
+
+## Plan SCRIN file allocation in QEMU (F6c)
+
+Create a separate fixture once. The C tool refuses existing destinations.
+The kernel uses the same snapshot drives and Q35 checks as F6b.
+
+```zsh
+make scrin-tools
+mkdir -p build/storage/f6c
+build/scrin --fixture allocation build/storage/f6c/allocation.img
+build/scrin-check build/storage/f6c/allocation.img
+shasum -a 256 build/storage/f6c/allocation.img
+make run-64m-scrin-plan
+```
+
+Both generations retain Welcome.txt in block 18. Version.txt occupies
+19 in A at generation 3 and 20 in B at generation 4. The guest plans
+two independent requests from the same validated maps without changing
+them. Separate in-memory tests cover fragmentation and checkpoint needs.
+
+```text
+SCRIN 1.0 READ ONLY B GENERATION 4
+WELCOME.TXT ID 1 CONTENT OK
+F6C PLAN 1 BYTE BLOCK 21
+4097 BYTES BLOCKS 21-22
+FRAGMENTATION AND CHECKPOINT TESTS OK
+```
+
+Check MEMORY and quit QEMU. The fixture SHA-256 should still be
+`3a01a509056b8eee524b2bd99480331cf8c218ec5c45441e98d9ed1c01f2d958`.
+Use `make scrin-plan-kernel` for the isolated boot image alone.
+
+## Preview SCRIN generation 5 in RAM (F6c)
+
+Use the allocation fixture from the preceding check. Both drives stay in
+snapshots and the guest has only the read interface.
+
+```zsh
+shasum -a 256 build/storage/f6c/allocation.img
+make run-64m-scrin-successor
+```
+
+The diagnostic builds a RAM view of A at 5 from B at 4, then mounts it
+with the normal SCRIN reader. It checks all three files, corrupts the
+RAM header CRC to test fallback, then mounts the original device again.
+
+```text
+RAM A GENERATION 5 VALID
+BOUNDARY.TXT 4097 BYTES BLOCKS 21-22 OK
+FALLBACK AND DISK B GENERATION 4 OK
+```
+
+The final listing should show only Welcome.txt and Version.txt because
+it comes from the original volume. Check MEMORY, quit QEMU and compare
+the image hash again. Use `make scrin-successor-kernel` to build only
+the isolated boot image. This test exercises no persistent writes.
+
+## Check the dedicated SCRIN write target in QEMU (F6c)
+
+This is the last verified F6c step on 0.02.8. For an existing fixture,
+skip creation and run `make check-scrin-target` to verify its original
+contents. Stop on a mismatch and retain the image for inspection.
+
+Reserve `OPUS-SCRIN` for read-only diagnostics. The dedicated persistent
+raw image uses `OPUS-SCRIN-RW` on Q35 AHCI port 1. The boot disk stays
+in a snapshot. The preflight kernel contains no ATA writer.
+
+Create the image once, only if absent. The tool refuses existing paths.
+
+```zsh
+make scrin-tools
+mkdir -p build/storage/f6c
+build/scrin --fixture writable build/storage/f6c/writable.img
+```
+
+Run the preflight from the repository root.
+
+```zsh
+make run-64m-scrin-guard
+```
+
+The launcher checks the fixed path, file type, size, link count and
+initial SHA-256 before attaching the data disk. The guest checks the
+unique ATA serial, port, capacity, logical sector size, FLUSH CACHE EXT,
+both metadata generations, fixture UUID, generation headroom and current
+file CRCs. The initial fixture selects B at 4. Expect these lines.
+
+```text
+OPUS-SCRIN-RW PREFLIGHT OK
+TWO VALID GENERATIONS  WRITES DISABLED
+```
+
+Quit QEMU and run `make check-scrin-target` again. The initial checksum
+is specific to this dry run. A later write test will need a separate
+post-write check. The UUID and serial distinguish test fixtures and can
+be copied. Keep physical devices and all reference images excluded.
 
 ## Refresh an existing T440p test USB
 

@@ -2,6 +2,22 @@
 #define OPUS_AHCI_H
 
 #include "pci.h"
+#ifdef OPUS_TEST_SCRIN_GUARD
+#if !defined(OPUS_TEST_SCRIN) || !defined(OPUS_TEST_READ) || \
+    !defined(OPUS_TEST_PCI) || defined(OPUS_TEST_SCRIN_PLAN) || \
+    defined(OPUS_TEST_SCRIN_REOPEN) || defined(OPUS_TEST_SCRIN_SUCCESSOR)
+#error "SCRIN target preflight requires an isolated Q35 read build"
+#endif
+#endif
+#if defined(OPUS_TEST_SCRIN_BOUNDARY) && !defined(OPUS_TEST_SCRIN_REOPEN)
+#error "The boundary check requires a fresh SCRIN visit per file"
+#endif
+
+#if defined(OPUS_TEST_SCRIN_REOPEN) && \
+    (!defined(OPUS_TEST_SCRIN) || !defined(OPUS_TEST_READ))
+#error "The reopen check requires the read-only SCRIN build"
+#endif
+
 #ifdef OPUS_TEST_AHCI_PORTS
 #if !defined(OPUS_TEST_PCI) || !defined(OPUS_TEST_AHCI_REGS) || \
     defined(OPUS_TEST_READ) || defined(OPUS_TEST_WRITE) || \
@@ -64,6 +80,9 @@ struct ahci_inventory
 {
 #ifdef OPUS_TEST_SCRIN
     struct scrin_volume volume;
+#ifdef OPUS_TEST_SCRIN_REOPEN
+    unsigned completed_reads;
+#endif
 #endif
     struct pci_address address;
     uint32_t identity;
@@ -100,7 +119,7 @@ struct ahci_inventory
 void ahci_check_io(uintptr_t base, struct ahci_inventory *report);
 #endif
 
-/* Inspect the selected controller once during boot with interrupts disabled. */
+/* Run the selected boot diagnostic with interrupts disabled. */
 void ahci_probe(void);
 
 /* Return the saved values after the temporary mapping has been removed. */

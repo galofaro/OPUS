@@ -18,3 +18,7 @@ extent 1 INVALID EXTENT OR OWNERSHIP
 bitmap 1 BITMAP DISAGREEMENT
 record 1 RECORD CRC
 content 1 Welcome.txt: CONTENT CRC ERROR
+boundary 0 Boundary.txt 4097 BYTES
+bad-boundary 1 Boundary.txt: CONTENT CRC ERROR
+allocation 0 Version.txt 1 BYTES
+writable 0 B 4 READ ONLY

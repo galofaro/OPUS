@@ -30,6 +30,18 @@ $(error AHCI register discovery cannot include storage I/O)
 endif
 CFLAGS += -DOPUS_TEST_AHCI_REGS
 endif
+ifeq ($(OPUS_TEST_SCRIN_GUARD),1)
+ifneq ($(OPUS_TEST_PCI)$(OPUS_TEST_READ)$(OPUS_TEST_SCRIN),111)
+$(error SCRIN preflight requires PCI, READ and SCRIN)
+endif
+ifneq ($(strip $(F5C) $(filter 1,$(OPUS_TEST_MISSING) $(OPUS_TEST_SCRIN_PLAN) \
+        $(OPUS_TEST_SCRIN_REOPEN) $(OPUS_TEST_SCRIN_BOUNDARY) \
+        $(OPUS_TEST_SCRIN_SUCCESSOR))),)
+$(error SCRIN preflight cannot share a storage diagnostic)
+endif
+CFLAGS += -DOPUS_TEST_SCRIN_GUARD
+$(BUILD)/scrin.o: kernel/scrin_target.h
+endif
 ifeq ($(OPUS_TEST_PCI), 1)
 CFLAGS += -DOPUS_TEST_PCI
 OBJECTS += $(BUILD)/ahci.o
@@ -38,6 +50,26 @@ CFLAGS += -DOPUS_TEST_READ
 OBJECTS += $(BUILD)/ahci_io.o
 ifeq ($(OPUS_TEST_SCRIN),1)
 CFLAGS += -DOPUS_TEST_SCRIN
+ifeq ($(OPUS_TEST_SCRIN_PLAN),1)
+ifneq ($(filter 1,$(OPUS_TEST_SCRIN_REOPEN) $(OPUS_TEST_SCRIN_BOUNDARY)),)
+$(error SCRIN planning needs its own diagnostic)
+endif
+CFLAGS += -DOPUS_TEST_SCRIN_PLAN
+OBJECTS += $(BUILD)/scrin_alloc.o $(BUILD)/scrin_plan_check.o
+ifeq ($(OPUS_TEST_SCRIN_SUCCESSOR),1)
+CFLAGS += -DOPUS_TEST_SCRIN_SUCCESSOR
+OBJECTS += $(BUILD)/scrin_successor.o
+endif
+$(BUILD)/scrin_%.o: kernel/scrin_%.c kernel/scrin.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+endif
+ifeq ($(OPUS_TEST_SCRIN_REOPEN),1)
+CFLAGS += -DOPUS_TEST_SCRIN_REOPEN
+$(BUILD)/ahci.o: kernel/memory.h
+ifeq ($(OPUS_TEST_SCRIN_BOUNDARY),1)
+CFLAGS += -DOPUS_TEST_SCRIN_BOUNDARY
+endif
+endif
 OBJECTS += $(BUILD)/scrin.o
 $(BUILD)/scrin.o: kernel/scrin.c kernel/scrin.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
@@ -195,7 +227,7 @@ $(BUILD)/opus-64m.img: $(BUILD)/BOOTX64-64M.EFI $(KERNEL) limine.conf Makefile |
 
 QEMU_FIRMWARE_DIR ?= $(shell brew --prefix qemu)/share/qemu
 
-$(BUILD)/scrin: tools/scrin.c Makefile | $(BUILD)
+$(BUILD)/scrin: tools/scrin.c kernel/scrin_target.h Makefile | $(BUILD)
 	$(CC) -std=c11 -Wall -Wextra -Wpedantic $< -o "$@"
 
 $(BUILD)/scrin-check: tools/scrin_check.c kernel/scrin.c kernel/scrin.h \
@@ -221,7 +253,10 @@ check-scrin: scrin-tools
 	    if [ "$$actual" != "$$status" ] || ! grep -Fxq "$$expected" "$$result"; then \
 	        echo "Unexpected $$kind result ($$actual)"; cat "$$result"; exit 1; \
 	    fi; \
-	    if [ "$$kind" = prepared ]; then \
+	    if [ "$$kind" = boundary ]; then \
+	        grep -Fxq 'Empty.txt 0 BYTES' "$$result"; \
+	    fi; \
+	    if [ "$$kind" = prepared ] || [ "$$kind" = boundary ]; then \
 	        grep -Fxq 'Welcome.txt 14 BYTES' "$$result"; \
 	        grep -Fxq 'WELCOME.TXT ID 1' "$$result"; \
 	    fi; \
@@ -237,7 +272,85 @@ run-64m-scrin:
 	$(MAKE) BUILD="$(BUILD)/f6b" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 \
 	    OPUS_TEST_SCRIN=1 F5C= run-64m
 
-ifeq ($(OPUS_TEST_SCRIN),1)
+# Plan against two different generations without enabling ATA writes.
+SCRIN_PLAN_BUILD = $(BUILD)/f6c-plan
+SCRIN_PLAN_FLAGS = OPUS_TEST_PCI=1 OPUS_TEST_READ=1 OPUS_TEST_SCRIN=1 \
+                   OPUS_TEST_SCRIN_PLAN=1 F5C=
+.PHONY: scrin-plan-kernel run-64m-scrin-plan
+scrin-plan-kernel:
+	$(MAKE) -B BUILD="$(SCRIN_PLAN_BUILD)" $(SCRIN_PLAN_FLAGS) \
+	    "$(SCRIN_PLAN_BUILD)/opus-64m.img"
+
+run-64m-scrin-plan:
+	$(MAKE) -B BUILD="$(SCRIN_PLAN_BUILD)" $(SCRIN_PLAN_FLAGS) \
+	    SCRIN_IMAGE="$(BUILD)/storage/f6c/allocation.img" run-64m
+
+# Stage a successor in RAM over the same read-only allocation fixture.
+SCRIN_NEXT_BUILD = $(BUILD)/f6c-successor
+SCRIN_NEXT_FLAGS = $(SCRIN_PLAN_FLAGS) OPUS_TEST_SCRIN_SUCCESSOR=1
+.PHONY: scrin-successor-kernel run-64m-scrin-successor
+scrin-successor-kernel:
+	$(MAKE) -B BUILD="$(SCRIN_NEXT_BUILD)" $(SCRIN_NEXT_FLAGS) \
+	    "$(SCRIN_NEXT_BUILD)/opus-64m.img"
+
+run-64m-scrin-successor:
+	$(MAKE) -B BUILD="$(SCRIN_NEXT_BUILD)" $(SCRIN_NEXT_FLAGS) \
+	    SCRIN_IMAGE="$(BUILD)/storage/f6c/allocation.img" run-64m
+
+# Two independent read-only visits. Keep both drives in snapshots.
+SCRIN_REOPEN_BUILD = $(BUILD)/f6c-reopen
+SCRIN_REOPEN_FLAGS = OPUS_TEST_PCI=1 OPUS_TEST_READ=1 OPUS_TEST_SCRIN=1 \
+                     OPUS_TEST_SCRIN_REOPEN=1 F5C=
+.PHONY: scrin-reopen-kernel run-64m-scrin-reopen
+scrin-reopen-kernel:
+	$(MAKE) -B BUILD="$(SCRIN_REOPEN_BUILD)" $(SCRIN_REOPEN_FLAGS) \
+	    "$(SCRIN_REOPEN_BUILD)/opus-64m.img"
+
+run-64m-scrin-reopen:
+	$(MAKE) -B BUILD="$(SCRIN_REOPEN_BUILD)" $(SCRIN_REOPEN_FLAGS) \
+	    SCRIN_IMAGE="$(BUILD)/storage/f6c/working.img" run-64m
+
+# Use a separate image for the empty and two-block file checks.
+SCRIN_BOUNDARY_BUILD = $(BUILD)/f6c-boundary
+SCRIN_BOUNDARY_FLAGS = $(SCRIN_REOPEN_FLAGS) OPUS_TEST_SCRIN_BOUNDARY=1
+.PHONY: scrin-boundary-kernel run-64m-scrin-boundary
+scrin-boundary-kernel:
+	$(MAKE) -B BUILD="$(SCRIN_BOUNDARY_BUILD)" $(SCRIN_BOUNDARY_FLAGS) \
+	    "$(SCRIN_BOUNDARY_BUILD)/opus-64m.img"
+
+run-64m-scrin-boundary:
+	$(MAKE) -B BUILD="$(SCRIN_BOUNDARY_BUILD)" $(SCRIN_BOUNDARY_FLAGS) \
+	    SCRIN_IMAGE="$(BUILD)/storage/f6c/boundary.img" run-64m
+
+# Only this dry run attaches the dedicated raw file without a snapshot.
+SCRIN_GUARD_BUILD = $(BUILD)/f6c-guard
+SCRIN_GUARD_FLAGS = OPUS_TEST_PCI=1 OPUS_TEST_READ=1 OPUS_TEST_SCRIN=1 \
+                    OPUS_TEST_SCRIN_GUARD=1
+.PHONY: scrin-guard-kernel run-64m-scrin-guard check-scrin-target
+scrin-guard-kernel:
+	$(MAKE) -B BUILD="$(SCRIN_GUARD_BUILD)" $(SCRIN_GUARD_FLAGS) \
+	    "$(SCRIN_GUARD_BUILD)/opus-64m.img"
+
+run-64m-scrin-guard:
+	$(MAKE) -B BUILD="$(SCRIN_GUARD_BUILD)" $(SCRIN_GUARD_FLAGS) run-64m
+
+override SCRIN_RW_FILE := build/storage/f6c/writable.img
+check-scrin-target:
+	@set -e; for item in build build/storage build/storage/f6c "$(SCRIN_RW_FILE)"; do \
+	    test ! -L "$$item" || { echo "Refusing symlink $$item"; exit 1; }; \
+	done; \
+	test -f "$(SCRIN_RW_FILE)" && test -w "$(SCRIN_RW_FILE)" && \
+	test "$$(stat -f '%l:%z' "$(SCRIN_RW_FILE)")" = "1:67108864" || \
+	    { echo "Expected a dedicated writable 64 MiB regular file"; exit 1; }
+	printf '%s  %s\n' \
+	    daf259c26b4d411b3c723a0b118321d62707b32cfbca441616533fdccf32c597 \
+	    "$(SCRIN_RW_FILE)" | shasum -a 256 -c -
+
+ifeq ($(OPUS_TEST_SCRIN_GUARD),1)
+run-64m: | check-scrin-target
+override QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,file=$(SCRIN_RW_FILE)" \
+               -device ide-hd,drive=scrin,bus=ide.1,serial=OPUS-SCRIN-RW
+else ifeq ($(OPUS_TEST_SCRIN),1)
 QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,snapshot=on,file=$(SCRIN_IMAGE)" \
                -device ide-hd,drive=scrin,bus=ide.1,serial=OPUS-SCRIN
 endif

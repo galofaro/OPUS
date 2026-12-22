@@ -64,7 +64,14 @@ diagnostic issued disk commands.
 In 64 MiB QEMU, a separate [SCRIN diagnostic](BUILD.md#mount-a-scrin-reference-image-in-64-mib-qemu-f6b)
 mounts a prepared volume read-only through AHCI. It lists the root,
 resolves `WELCOME.TXT` to `Welcome.txt` and verifies the 14-byte file.
-Filesystem writes and physical disk I/O tests are still pending.
+
+On 0.02.8, F6c diagnostics in QEMU reopened the device for each read,
+verified empty and 4,097-byte files, and planned allocation across both
+retained generations. The [RAM preview](BUILD.md#preview-scrin-generation-5-in-ram-f6c)
+mounted generation 5 and recovered generation 4 after a simulated header
+error. The [dedicated target check](BUILD.md#check-the-dedicated-scrin-write-target-in-qemu-f6c)
+passed with writes disabled. Persistent SCRIN changes and physical disk
+I/O tests remain pending.
 
 ## Development
 

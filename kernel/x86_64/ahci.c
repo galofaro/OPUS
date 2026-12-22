@@ -1,5 +1,8 @@
 #include "ahci.h"
 #include "paging.h"
+#ifdef OPUS_TEST_SCRIN_REOPEN
+#include "memory.h"
+#endif
 
 enum
 {
@@ -143,7 +146,7 @@ static int inspect_ports(uintptr_t base)
 #endif
 
 /* Validate PCI configuration before mapping the controller for one visit. */
-void ahci_probe(void)
+static void probe_once(void)
 {
     if (!pci_find_class(AHCI_CLASS, &inventory.address))
     {
@@ -203,6 +206,41 @@ void ahci_probe(void)
     {
         inventory.error = "AHCI MAPPING OR CLEANUP FAILED";
     }
+}
+
+/* Only the reopen diagnostic repeats the entire controller visit. */
+void ahci_probe(void)
+{
+#ifdef OPUS_TEST_SCRIN_REOPEN
+#ifdef OPUS_TEST_SCRIN_BOUNDARY
+    const unsigned visits = 3;
+#else
+    const unsigned visits = 2;
+#endif
+    uint64_t baseline = memory_allocated_bytes();
+    for (unsigned visit = 0; visit < visits; ++visit)
+    {
+        /* Only the number of successful visits carries over. */
+        for (size_t i = 0; i < sizeof inventory; ++i)
+        {
+            ((unsigned char *)&inventory)[i] = 0;
+        }
+        inventory.completed_reads = visit;
+        probe_once();
+        if (inventory.error || inventory.io_error)
+        {
+            return;
+        }
+        if (memory_allocated_bytes() != baseline)
+        {
+            inventory.error = "SCRIN VISIT LEAKED MEMORY";
+            return;
+        }
+        ++inventory.completed_reads;
+    }
+#else
+    probe_once();
+#endif
 }
 
 /* Expose the boot snapshot without retaining access to device memory. */

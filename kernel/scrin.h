@@ -1,6 +1,7 @@
 #ifndef OPUS_SCRIN_H
 #define OPUS_SCRIN_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 enum
@@ -8,6 +9,8 @@ enum
     SCRIN_BLOCK_BYTES = 4096,
     SCRIN_BLOCKS = 16384,
     SCRIN_RECORDS = 256,
+    SCRIN_RESERVED = 2 + SCRIN_RECORDS / (SCRIN_BLOCK_BYTES / 256),
+    SCRIN_MAX_RUNS = 8,
     SCRIN_FILE = 1,
     SCRIN_DIRECTORY = 2
 };
@@ -35,6 +38,55 @@ struct scrin_volume
     const char *file_error;
 };
 
+/* Only the bits corresponding to real blocks are needed for planning. */
+struct scrin_space
+{
+    uint8_t used[2][SCRIN_BLOCKS / 8];
+    uint64_t generation;
+};
+
+struct scrin_run
+{
+    unsigned start;
+    unsigned count;
+};
+
+struct scrin_plan
+{
+    unsigned count;
+    struct scrin_run runs[SCRIN_MAX_RUNS];
+};
+
+enum scrin_result
+{
+    SCRIN_FITS, SCRIN_CHECKPOINT_NEEDED, SCRIN_FULL, SCRIN_FRAGMENTED,
+    SCRIN_READ_ONLY, SCRIN_GENERATION_LIMIT
+};
+
+/* Propose runs for a whole file. Only SCRIN_FITS returns usable runs. */
+enum scrin_result scrin_plan_file(const struct scrin_space *space,
+                                  uint64_t bytes, struct scrin_plan *plan);
+
+#ifdef OPUS_TEST_SCRIN_PLAN
+/* Run the read-only allocation diagnostic on a captured bitmap pair. */
+const char *scrin_check_plan(const struct scrin_space *space);
+#endif
+
+#ifdef OPUS_TEST_SCRIN_SUCCESSOR
+/* Extend the unfinalised CRC over one metadata or content span. */
+uint32_t scrin_crc_update(uint32_t crc, const uint8_t *data, unsigned size);
+
+/* Stage and remount the allocation fixture's successor in RAM. */
+const char *scrin_check_successor(struct scrin_volume *v,
+                                  const struct scrin_space *space,
+                                  scrin_reader read, void *context);
+#endif
+
+/* Optionally capture both bitmaps during validation for one operation. */
+const char *scrin_mount_space(struct scrin_volume *volume, scrin_reader read,
+                              void *context, uint64_t blocks,
+                              struct scrin_space *space);
+
 /* Validate both generations on a read-only, single-volume device. */
 const char *scrin_mount(struct scrin_volume *volume, scrin_reader read,
                         void *context, uint64_t blocks);
@@ -46,5 +98,11 @@ int scrin_lookup(const struct scrin_volume *volume, unsigned parent,
 /* Check one complete file while the reader is still available. */
 const char *scrin_verify_file(const struct scrin_volume *volume, unsigned id,
                               scrin_reader read, void *context);
+
+/* Read exactly entry.length bytes. Use the buffer only on success.
+ * A null buffer with zero capacity selects verification alone. */
+const char *scrin_read_file(const struct scrin_volume *volume, unsigned id,
+                            scrin_reader read, void *context,
+                            uint8_t *buffer, size_t capacity);
 
 #endif

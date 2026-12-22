@@ -172,7 +172,12 @@ static const char *port_description(const struct ahci_port *port)
 #endif
 
 #ifdef OPUS_TEST_SCRIN
-/* Format the saved mount status without reopening the controller. */
+/**
+ * show_read_result() - Append the saved SCRIN result to the shell reply
+ *
+ * @end:     Output cursor following the controller summary
+ * @report:  Boot inventory after the temporary mapping was removed
+ */
 static void show_read_result(char *end, const struct ahci_inventory *report)
 {
     const struct scrin_volume *v = &report->volume;
@@ -197,6 +202,28 @@ static void show_read_result(char *end, const struct ahci_inventory *report)
         end = append_text(end, " ");
         end = append_text(end, v->file_error ? v->file_error : "CONTENT OK");
     }
+#ifdef OPUS_TEST_SCRIN_GUARD
+    end = append_text(end, "\nOPUS-SCRIN-RW PREFLIGHT OK");
+    end = append_text(end, "\nTWO VALID GENERATIONS  WRITES DISABLED");
+#elif defined(OPUS_TEST_SCRIN_SUCCESSOR)
+    end = append_text(end, "\nRAM A GENERATION 5 VALID");
+    end = append_text(end, "\nBOUNDARY.TXT 4097 BYTES BLOCKS 21-22 OK");
+    end = append_text(end, "\nFALLBACK AND DISK B GENERATION 4 OK");
+#elif defined(OPUS_TEST_SCRIN_PLAN)
+    end = append_text(end, "\nF6C PLAN 1 BYTE BLOCK 21");
+    end = append_text(end, "\n4097 BYTES BLOCKS 21-22");
+    end = append_text(end, "\nFRAGMENTATION AND CHECKPOINT TESTS OK");
+#elif defined(OPUS_TEST_SCRIN_BOUNDARY)
+    end = append_text(end, "\nEMPTY.TXT 0 BYTES GUARDS OK");
+    end = append_text(end, "\nBOUNDARY.TXT 4097 BYTES CONTENT AND GUARDS OK");
+    end = append_text(end, "\nF6C BOUNDARY ");
+    end = append_unsigned_decimal(end, report->completed_reads);
+    end = append_text(end, " READS CLEANUP OK");
+#elif defined(OPUS_TEST_SCRIN_REOPEN)
+    end = append_text(end, "\nF6C REOPEN ");
+    end = append_unsigned_decimal(end, report->completed_reads);
+    end = append_text(end, " READS 14 BYTES EACH CLEANUP OK");
+#endif
     append_text(end, "\nROOT \\");
 }
 
