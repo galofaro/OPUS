@@ -19,7 +19,7 @@ $(BUILD)/editor.o $(BUILD)/editor_screen.o: $(BUILD)/%.o: kernel/%.c \
         kernel/editor.h kernel/keyboard.h kernel/display.h kernel/scrin.h \
         kernel/scrin_document.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
-$(BUILD)/shell.o: kernel/editor.h
+$(BUILD)/shell.o: kernel/editor.h kernel/scrin_document.h
 $(BUILD)/keyboard.o: kernel/x86_64/timer.h
 
 override VIGIL_IMAGE := build/storage/f7/vigil.img
@@ -225,6 +225,7 @@ $(BUILD)/keyboard.o: kernel/keyboard.c kernel/keyboard.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(BUILD)/power.o: kernel/x86_64/power.c kernel/x86_64/power.h \
+	kernel/x86_64/pci.h \
 	kernel/x86_64/timer.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 

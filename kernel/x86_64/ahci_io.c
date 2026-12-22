@@ -914,6 +914,17 @@ static const char *payload_test(struct disk_reader *disk,
 static struct scrin_document *request;
 static int saving;
 static int suspended;
+static int flush_failed;
+
+/**
+ * ahci_shutdown_ready() - Check completion of synchronous document writes
+ *
+ * Return: Zero if a failed transfer left the cache state unknown.
+ */
+int ahci_shutdown_ready(void)
+{
+    return !flush_failed;
+}
 
 /**
  * write_document() - Flush each block before readback
@@ -927,19 +938,26 @@ static int suspended;
 static const char *write_document(void *context, unsigned block,
                                   const uint8_t *data)
 {
-    return write_fixture(context, block, data, 1);
+    const char *error = write_fixture(context, block, data, 1);
+    /* A later successful flush also drains earlier cached transfers. */
+    flush_failed = error != 0;
+    return error;
 }
 
 /**
  * ahci_document() - Reopen the dedicated Q35 disk for one operation
  *
- * @file: Document with block buffer
+ * @file: Document with block buffer or null for a directory read
  * @save: Nonzero for publication
  *
  * Return: Zero or storage error.
  */
 const char *ahci_document(struct scrin_document *file, int save)
 {
+    if (!file && save)
+    {
+        return "INVALID SAVE REQUEST";
+    }
     if (suspended)
     {
         return "DISK ACCESS SUSPENDED";
@@ -965,6 +983,57 @@ const char *ahci_document(struct scrin_document *file, int save)
         return report->error ? report->error : report->io_error;
     }
     return report->io_error;
+}
+
+/**
+ * ahci_directory() - Refresh the root index without enabling writes
+ *
+ * @volume: Mounted index valid until the next disk operation on success
+ *
+ * Return: Zero or a storage error.
+ */
+const char *ahci_directory(const struct scrin_volume **volume)
+{
+    const char *error = ahci_document(0, 0);
+    *volume = error ? 0 : &ahci_inventory()->volume;
+    return error;
+}
+
+/**
+ * ahci_open_text() - Open a complete, verified ASCII and LF document
+ *
+ * @file: Caller-owned descriptor with one block of writable storage
+ * @name: Terminated root name, at most 63 characters
+ *
+ * Return: Zero on success including absent files, otherwise a message.
+ */
+const char *ahci_open_text(struct scrin_document *file, const char *name)
+{
+    unsigned n = 0;
+    while (name[n])
+    {
+        if (n == sizeof file->name - 1)
+        {
+            return "NAME TOO LONG";
+        }
+        file->name[n] = name[n];
+        ++n;
+    }
+    file->name[n] = 0;
+    const char *error = ahci_document(file, 0);
+    if (error)
+    {
+        return error;
+    }
+    for (unsigned i = 0; i < file->length; ++i)
+    {
+        uint8_t ch = file->bytes[i];
+        if (ch != '\n' && (ch < 32 || ch > 126))
+        {
+            return "UNSUPPORTED TEXT - ASCII AND LF ONLY";
+        }
+    }
+    return 0;
 }
 #endif
 
@@ -998,6 +1067,10 @@ static const char *check_fixture(uintptr_t base, struct ahci_inventory *report,
     struct disk_reader disk = {base, report, dma};
     struct scrin_volume *v = &report->volume;
 #ifdef OPUS_VIGIL_DISK
+    if (!request && !saving)
+    {
+        return scrin_mount(v, read_scrin, &disk, SCRIN_BLOCKS);
+    }
     struct scrin_device device =
     {
         .context = &disk, .read = read_scrin, .write = write_document

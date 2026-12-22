@@ -251,29 +251,10 @@ static const char *open_file(const char *name)
         return 0;
     }
 #ifdef OPUS_VIGIL_DISK
-    unsigned n = 0;
-    while (name[n])
-    {
-        if (n == sizeof file.name - 1)
-        {
-            return "NAME TOO LONG";
-        }
-        file.name[n] = name[n];
-        ++n;
-    }
-    file.name[n] = 0;
-    const char *error = ahci_document(&file, 0);
+    const char *error = ahci_open_text(&file, name);
     if (error)
     {
         return error;
-    }
-    for (unsigned i = 0; i < file.length; ++i)
-    {
-        uint8_t ch = file.bytes[i];
-        if (ch != '\n' && (ch < 32 || ch > 126))
-        {
-            return "UNSUPPORTED TEXT - ASCII AND LF ONLY";
-        }
     }
     doc.length = file.length;
     return 0;

@@ -29,4 +29,8 @@ const char *scrin_document_io(struct scrin_volume *volume,
                               struct scrin_document *file, int save);
 const char *ahci_document(struct scrin_document *file, int save);
 
+const char *ahci_open_text(struct scrin_document *file, const char *name);
+int ahci_shutdown_ready(void);
+const char *ahci_directory(const struct scrin_volume **volume);
+
 #endif

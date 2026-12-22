@@ -39,23 +39,24 @@ static int command_equals(const char input[], const char expected[])
 }
 
 /**
- * shell_edit_name() - Recognise EDIT without folding the filename
+ * shell_file_name() - Match a four-letter verb without folding its argument
  *
  * @command: Terminated input
+ * @verb:    EDIT or TYPE
  *
- * Return: Name or empty string for EDIT, otherwise null.
+ * Return: Filename, empty string or null for another command.
  */
-const char *shell_edit_name(const char *command)
+const char *shell_file_name(const char *command, const char *verb)
 {
-    char verb[5];
+    char word[5];
     unsigned i = 0;
     while (i < 4 && command[i])
     {
-        verb[i] = command[i];
+        word[i] = command[i];
         ++i;
     }
-    verb[i] = 0;
-    if (!command_equals(verb, "EDIT") || (command[i] && command[i] != ' '))
+    word[i] = 0;
+    if (!command_equals(word, verb) || (command[i] && command[i] != ' '))
     {
         return 0;
     }
@@ -758,10 +759,32 @@ struct shell_reply shell_run_command(const char command[],
 {
     const char *reply = command;
 
-    const char *name = shell_edit_name(command);
+    const char *name = shell_file_name(command, "EDIT");
     if (name)
     {
         return (struct shell_reply){ .text = name, .action = SHELL_EDIT };
+    }
+
+    name = shell_file_name(command, "TYPE");
+    if (name)
+    {
+        if (!*name)
+        {
+            return (struct shell_reply){ .text = "USAGE: TYPE NAME" };
+        }
+        return (struct shell_reply){ .text = name, .action = SHELL_TYPE };
+    }
+    if (command_equals(command, "DIR"))
+    {
+        return (struct shell_reply){ .text = "", .action = SHELL_DIR };
+    }
+    if (command_equals(command, "SHUTDOWN"))
+    {
+        return (struct shell_reply)
+        {
+            .text = "SHUT DOWN COMPUTER? (Y/N)",
+            .action = SHELL_CONFIRM_SHUTDOWN
+        };
     }
 
     if (command_equals(command, "CLEAR"))
@@ -780,7 +803,10 @@ struct shell_reply shell_run_command(const char command[],
     if (command_equals(command, "HELP"))
     {
         static const char help_list[] = "COMMANDS HELP VERSION MEMORY CLEAR"
-        " REBOOT\nEDIT [NAME]  VIGIL - F2 SAVE  ESC EXIT"
+        " REBOOT SHUTDOWN"
+        "\nDIR          LIST FILES AND SIZES"
+        "\nTYPE NAME    SHOW TEXT"
+        "\nEDIT [NAME]  VIGIL - F2 SAVE  ESC EXIT"
 #ifdef OPUS_TEST_MEMMAP
         " MAP ALLOC FREE PAGECHECK OBJECTCHECK OBJECTFULL"
 #endif
