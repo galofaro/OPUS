@@ -15,8 +15,9 @@ and a system small enough for one person to understand.
 Genesis established the keyboard-driven shell and closed at `0.01.3` on the
 ThinkPad T440p. Fundamentum builds on that shell to give the kernel control
 over physical memory and hardware interrupts. The current development
-version is `0.02.7`. The latest T440p checkpoint is the
-[0.02.7 SATA port diagnostic](BUILD.md#t440p-sata-port-discovery-checkpoint).
+version is `0.02.8`. The latest T440p checkpoint is the
+[0.02.7 SATA port diagnostic](BUILD.md#t440p-sata-port-discovery-checkpoint)
+at `f72b664`.
 
 The `0.02.1` memory inventory ran in 64 MiB QEMU and on the T440p.
 In 64 MiB QEMU, `0.02.2` passed checks for independent page writes,
