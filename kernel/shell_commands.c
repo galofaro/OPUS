@@ -88,7 +88,61 @@ static const char *port_description(const struct ahci_port *port)
     }
 }
 
-#ifdef OPUS_TEST_MISSING
+#ifdef OPUS_TEST_SCRIN
+/* Format the saved mount status without reopening the controller. */
+static void show_read_result(char *end, const struct ahci_inventory *report)
+{
+    const struct scrin_volume *v = &report->volume;
+    if (report->io_error)
+    {
+        append_text(append_text(end, "\nSCRIN ERROR "), report->io_error);
+        return;
+    }
+    if (v->warning)
+    {
+        end = append_text(end, "\nRECOVERY WARNING ");
+        end = append_text(end, v->warning);
+    }
+    end = append_text(end, "\nSCRIN 1.0 READ ONLY ");
+    end = append_text(end, v->slot ? "B GENERATION " : "A GENERATION ");
+    end = append_unsigned_decimal(end, v->generation);
+    int id = scrin_lookup(v, 0, "WELCOME.TXT");
+    if (id >= 0)
+    {
+        end = append_text(end, "\nWELCOME.TXT ID ");
+        end = append_unsigned_decimal(end, id);
+        end = append_text(end, " ");
+        end = append_text(end, v->file_error ? v->file_error : "CONTENT OK");
+    }
+    append_text(end, "\nROOT \\");
+}
+
+/* Format one validated root child at a time within the shell reply bound. */
+int shell_scrin_entry(unsigned id, char output[static SHELL_REPLY_SIZE])
+{
+    const struct ahci_inventory *report = ahci_inventory();
+    const struct scrin_volume *v = &report->volume;
+    if (report->error || report->io_error || !v->generation ||
+        !id || id >= SCRIN_RECORDS)
+    {
+        return 0;
+    }
+    const struct scrin_entry *e = v->entries + id;
+    if (!e->type || e->parent)
+    {
+        return 0;
+    }
+    char *end = append_text(output, e->name);
+    if (e->type == SCRIN_DIRECTORY)
+    {
+        append_text(end, " <DIR>");
+        return 1;
+    }
+    end = append_unsigned_decimal(append_text(end, " "), e->length);
+    append_text(end, " BYTES");
+    return 1;
+}
+#elif defined(OPUS_TEST_MISSING)
 /* Distinguish a missing data disk from an unexpected controller failure. */
 static void show_read_result(char *end, const struct ahci_inventory *report)
 {

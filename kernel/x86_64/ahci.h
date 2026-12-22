@@ -2,6 +2,13 @@
 #define OPUS_AHCI_H
 
 #include "pci.h"
+#ifdef OPUS_TEST_SCRIN
+#include "scrin.h"
+#if defined(OPUS_TEST_WRITE) || defined(OPUS_TEST_VERIFY) || \
+    defined(OPUS_TEST_MISSING)
+#error "SCRIN must run separately from F5 diagnostics"
+#endif
+#endif
 
 #if defined(OPUS_TEST_WRITE) && defined(OPUS_TEST_VERIFY)
 #error "The F5c verifier must never include the writer"
@@ -41,6 +48,9 @@ struct ahci_port
 
 struct ahci_inventory
 {
+#ifdef OPUS_TEST_SCRIN
+    struct scrin_volume volume;
+#endif
     struct pci_address address;
     uint32_t identity;
     uint32_t class_code;

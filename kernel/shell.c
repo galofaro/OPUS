@@ -43,6 +43,14 @@ static unsigned draw_reply(const char *text, unsigned x, unsigned y,
                            unsigned columns)
 {
     unsigned used = 0;
+#ifdef OPUS_TEST_SCRIN
+    /* Mirror diagnostic replies to QEMU's optional debug console. */
+    for (const char *p = text; *p; p++)
+    {
+        __asm__ volatile ("outb %0, $0xe9" : : "a"(*p));
+    }
+    __asm__ volatile ("outb %0, $0xe9" : : "a"((char)'\n'));
+#endif
     for (const char *p = text; *p != '\0'; ++p)
     {
         if (*p == '\n' || used == columns)
@@ -110,6 +118,15 @@ void shell_run_once(unsigned prompt_x)
     shell_pci_report(output);
     unsigned width = (display_width() - prompt_x) / DISPLAY_CELL_WIDTH;
     prompt_y = draw_reply(output, prompt_x, prompt_y, width);
+#ifdef OPUS_TEST_SCRIN
+    for (unsigned i = 1; i < SCRIN_RECORDS; i++)
+    {
+        if (shell_scrin_entry(i, output))
+        {
+            prompt_y = draw_reply(output, prompt_x, prompt_y, width);
+        }
+    }
+#endif
 #endif
 	display_draw_char('>', prompt_x, prompt_y);
 

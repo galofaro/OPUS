@@ -20,6 +20,14 @@ OBJECTS += $(BUILD)/ahci.o
 ifeq ($(OPUS_TEST_READ), 1)
 CFLAGS += -DOPUS_TEST_READ
 OBJECTS += $(BUILD)/ahci_io.o
+ifeq ($(OPUS_TEST_SCRIN),1)
+CFLAGS += -DOPUS_TEST_SCRIN
+OBJECTS += $(BUILD)/scrin.o
+$(BUILD)/scrin.o: kernel/scrin.c kernel/scrin.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+$(BUILD)/kernel.o $(BUILD)/shell.o $(BUILD)/shell_commands.o \
+$(BUILD)/ahci.o $(BUILD)/ahci_io.o: kernel/scrin.h
+endif
 ifeq ($(OPUS_TEST_MISSING), 1)
 CFLAGS += -DOPUS_TEST_MISSING
 endif
@@ -170,6 +178,53 @@ $(BUILD)/opus-64m.img: $(BUILD)/BOOTX64-64M.EFI $(KERNEL) limine.conf Makefile |
 	mv "$@.tmp" "$@"
 
 QEMU_FIRMWARE_DIR ?= $(shell brew --prefix qemu)/share/qemu
+
+$(BUILD)/scrin: tools/scrin.c Makefile | $(BUILD)
+	$(CC) -std=c11 -Wall -Wextra -Wpedantic $< -o "$@"
+
+$(BUILD)/scrin-check: tools/scrin_check.c kernel/scrin.c kernel/scrin.h \
+                      Makefile | $(BUILD)
+	$(CC) -std=c11 -Wall -Wextra -Wpedantic -Ikernel \
+	    tools/scrin_check.c kernel/scrin.c -o "$@"
+
+SCRIN_IMAGE ?= build/storage/f6b/prepared.img
+.PHONY: scrin-tools scrin-kernel run-64m-scrin
+scrin-tools: $(BUILD)/scrin $(BUILD)/scrin-check
+
+.PHONY: check-scrin
+check-scrin: scrin-tools
+	"$(BUILD)/scrin" --self-test
+	@set -e; dir=$$(mktemp -d "$(BUILD)/scrin-tests.XXXXXX"); \
+	echo "SCRIN fixtures in $$dir"; \
+	while read -r kind status expected; do \
+	    image="$$dir/$$kind.img"; result="$$dir/$$kind.log"; \
+	    "$(BUILD)/scrin" --fixture "$$kind" "$$image" >/dev/null; \
+	    shasum -a 256 "$$image" > "$$dir/before.sha"; \
+	    actual=0; "$(BUILD)/scrin-check" "$$image" > "$$result" || actual=$$?; \
+	    shasum -a 256 -c "$$dir/before.sha" >/dev/null; \
+	    if [ "$$actual" != "$$status" ] || ! grep -Fxq "$$expected" "$$result"; then \
+	        echo "Unexpected $$kind result ($$actual)"; cat "$$result"; exit 1; \
+	    fi; \
+	    if [ "$$kind" = prepared ]; then \
+	        grep -Fxq 'Welcome.txt 14 BYTES' "$$result"; \
+	        grep -Fxq 'WELCOME.TXT ID 1' "$$result"; \
+	    fi; \
+	    echo "$$kind OK"; \
+	done < tools/scrin_cases.txt
+
+scrin-kernel:
+	$(MAKE) BUILD="$(BUILD)/f6b" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 \
+	    OPUS_TEST_SCRIN=1 F5C= "$(BUILD)/f6b/opus-64m.img"
+
+# The IDE device requires a writable backend. Isolate both disks in snapshots.
+run-64m-scrin:
+	$(MAKE) BUILD="$(BUILD)/f6b" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 \
+	    OPUS_TEST_SCRIN=1 F5C= run-64m
+
+ifeq ($(OPUS_TEST_SCRIN),1)
+QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,snapshot=on,file=$(SCRIN_IMAGE)" \
+               -device ide-hd,drive=scrin,bus=ide.1,serial=OPUS-SCRIN
+endif
 
 STORAGE_IMAGE = build/storage/opus-data.img
 ifneq ($(filter write verify,$(F5C)),)

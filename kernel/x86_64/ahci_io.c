@@ -254,10 +254,16 @@ static int decode_identity(struct ahci_port *drive,
     return drive->sectors && drive->sectors <= (UINT64_C(1) << 48);
 }
 
+#ifdef OPUS_TEST_SCRIN
+#define DATA_SERIAL "OPUS-SCRIN"
+#else
+#define DATA_SERIAL "OPUS-DATA"
+#endif
+
 /* Require an exact match, including the end of the serial. */
 static int is_target(const char *serial)
 {
-    static const char expected[] = "OPUS-DATA";
+    static const char expected[] = DATA_SERIAL;
     for (unsigned i = 0; i < sizeof(expected); ++i)
     {
         if (serial[i] != expected[i])
@@ -268,7 +274,7 @@ static int is_target(const char *serial)
     return 1;
 }
 
-static const char missing_target[] = "OPUS-DATA MISSING";
+static const char missing_target[] = DATA_SERIAL " MISSING";
 
 /* Identify all ATA disks before choosing the only permitted data disk. */
 static const char *identify(uintptr_t base, struct ahci_inventory *report,
@@ -297,7 +303,7 @@ static const char *identify(uintptr_t base, struct ahci_inventory *report,
         }
         if (report->target != AHCI_Q35_PORTS)
         {
-            return "DUPLICATE OPUS-DATA";
+            return "DUPLICATE " DATA_SERIAL;
         }
         report->target = i;
     }
@@ -308,7 +314,7 @@ static const char *identify(uintptr_t base, struct ahci_inventory *report,
     const struct ahci_port *disk = &report->ports[report->target];
     if (disk->sectors != FIXTURE_BLOCKS || disk->sector_bytes != BLOCK_BYTES)
     {
-        return "UNEXPECTED OPUS-DATA GEOMETRY";
+        return "UNEXPECTED " DATA_SERIAL " GEOMETRY";
     }
     return 0;
 }
@@ -326,6 +332,68 @@ static const char *read_block(uintptr_t base, struct ahci_inventory *report,
     return transfer_one(base, report->target, dma, READ_DMA_EXT, lba);
 }
 
+#ifdef OPUS_TEST_SCRIN
+struct disk_reader
+{
+    uintptr_t base;
+    struct ahci_inventory *report;
+    struct transfer *dma;
+};
+
+/* Reuse the bounded 512-byte transfer for each sector of a SCRIN block. */
+static const char *read_scrin(void *context, unsigned index, uint8_t *dest)
+{
+    struct disk_reader *disk = context;
+    enum { SECTORS = SCRIN_BLOCK_BYTES / BLOCK_BYTES };
+    if (index >= SCRIN_BLOCKS)
+    {
+        return out_of_range;
+    }
+    for (unsigned i = 0; i < SECTORS; i++)
+    {
+        const char *error = read_block(disk->base, disk->report, disk->dma,
+                                       index * SECTORS + i);
+        if (error)
+        {
+            return error;
+        }
+        for (unsigned j = 0; j < BLOCK_BYTES; j++)
+        {
+            *dest++ = disk->dma->page->data[j];
+        }
+    }
+    return 0;
+}
+
+/* Mount and verify the sample file before releasing the controller. */
+static const char *check_fixture(uintptr_t base, struct ahci_inventory *report,
+                                 struct transfer *dma)
+{
+    const char *error = identify(base, report, dma);
+    if (error)
+    {
+        return error;
+    }
+    if (report->target != 1)
+    {
+        return "EXPECTED OPUS-SCRIN ON PORT 01";
+    }
+    struct disk_reader disk = {base, report, dma};
+    struct scrin_volume *v = &report->volume;
+    uint64_t sectors = report->ports[report->target].sectors;
+    error = scrin_mount(v, read_scrin, &disk,
+                        sectors / (SCRIN_BLOCK_BYTES / BLOCK_BYTES));
+    if (!error)
+    {
+        int id = scrin_lookup(v, 0, "WELCOME.TXT");
+        if (id >= 0)
+        {
+            v->file_error = scrin_verify_file(v, id, read_scrin, &disk);
+        }
+    }
+    return error;
+}
+#else
 /* Compare the host's ascending and descending half-sector patterns. */
 static const char *check_fixture(uintptr_t base, struct ahci_inventory *report,
                                 struct transfer *dma)
@@ -357,6 +425,7 @@ static const char *check_fixture(uintptr_t base, struct ahci_inventory *report,
     report->range_rejected = 1;
     return 0;
 }
+#endif
 
 #if defined(OPUS_TEST_WRITE) || defined(OPUS_TEST_VERIFY)
 /* Check every byte, using the two sentinels and the scratch block's phase. */

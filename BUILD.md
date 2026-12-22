@@ -51,8 +51,9 @@ Watch for the invocation, three flashes, and the upper-left prompt. In the
 QEMU window, perform these checks:
 
 1. Enter `VERSION` and compare the banner with [kernel/version.h](kernel/version.h).
-2. On the 0.01.3 development build, type `hElP?`, erase the question mark,
-   and press Enter. Expect `COMMANDS HELP VERSION MEMORY`.
+2. Type `hElP?`, erase the question mark, and press Enter. Expect
+   `COMMANDS HELP VERSION MEMORY CLEAR REBOOT` on the ordinary Fundamentum
+   build from 0.02.4 onward. Genesis 0.01.3 lists only the first three.
 3. Enter `MEMORY` and record the full line. The core counts the page-rounded
    kernel image and reserved stack. Framebuffer bytes equal pitch times height.
 4. Enter `HELPX`. Expect `UNKNOWN COMMAND` followed by a working prompt.
@@ -293,6 +294,53 @@ Finally boot `make run-64m`. Verify three flashes, the ordinary
 `HELP` list, `UNKNOWN COMMAND` for both `PFTEST` and `GPTEST`, and
 a working `VERSION` command.
 
+## Mount a SCRIN reference image in 64 MiB QEMU (F6b)
+
+Run `make check-scrin` from the project root. This builds both C tools,
+runs the in-memory checks and creates 20 sparse images in a fresh directory
+under `build/`. It checks the reader's output, exit status and before/after
+SHA-256 for each image. The cases and expected results are in
+[`tools/scrin_cases.txt`](tools/scrin_cases.txt). The test retains the
+images and logs for inspection.
+
+For a fresh diagnostic, create a separate disposable image. The fixture
+command refuses existing destinations. Choose a fresh directory for a new
+run or reuse an already verified prepared image.
+
+```zsh
+make scrin-tools
+mkdir -p build/storage/f6b
+build/scrin --fixture prepared build/storage/f6b/prepared.img
+build/scrin-check build/storage/f6b/prepared.img
+shasum -a 256 build/storage/f6b/prepared.img
+make run-64m-scrin
+```
+
+The isolated boot image is `build/f6b/opus-64m.img`. QEMU attaches the
+data image on AHCI port 1 with serial `OPUS-SCRIN`. Both drives use
+temporary snapshots because QEMU's IDE disk requires a writable backend.
+The diagnostic kernel contains no ATA write commands. It checks both
+generations while the controller is mapped and retains the validated
+directory index for the startup listing.
+
+Expect the following lines above a working shell prompt.
+
+```text
+SCRIN 1.0 READ ONLY B GENERATION 2
+WELCOME.TXT ID 1 CONTENT OK
+ROOT \
+Welcome.txt 14 BYTES
+```
+
+Check `VERSION`, then enter `quit` in the QEMU monitor. Compare the
+data image hash with the pre-boot hash. Record the kernel identity with
+`shasum -a 256 build/f6b/opus.elf`. To try a recovery case, pass a
+separate fixture from the host test directory as
+`make run-64m-scrin SCRIN_IMAGE=path/to/bad-b.img`. Expect a directory CRC
+warning and read-only generation A at 1. See [SCRIN §15](docs/SCRIN.md#15-acceptance-cases)
+for the other cases. Keep F5 fixtures and all physical devices separate.
+Use `make run-64m` for the ordinary shell regression.
+
 ## Refresh an existing T440p test USB
 
 Use the dedicated USB already prepared with stock Limine 12.11.2 and its
@@ -330,6 +378,44 @@ Check the startup, version, commands, and memory output. Exercise the
 31-character input limit, Backspace and replacement at capacity, empty
 Enter, and bottom-row scrolling. Shut down, remove the USB, and verify
 that Arch boots normally.
+
+### Verified T440p checkpoint — December 21, 2026
+
+The ordinary Fundamentum `0.02.5` kernel passed the 64 MiB QEMU shell
+checks. The owner compared the kernel on the stock Limine USB byte for byte
+with the tested ELF before booting the ThinkPad T440p. Its SHA-256 was
+`958ecd2ef848dcf584d8d7c936b7683c676742cc49c2fed1220820a957197e73`.
+
+On the T440p, startup took about four seconds with three flashes.
+`VERSION` printed `OPUS FUNDAMENTUM 0.02.5`. The 40 KiB kernel and 64 KiB
+stack brought the core to 104 KiB. No pages were allocated and the
+framebuffer occupied 1,228,800 bytes.
+
+The built-in keyboard, 31-character input limit, shell, scrolling and
+`CLEAR` passed. Reboot cancellation, invalid confirmation and confirmed
+restart passed. F12 returned to OPUS and Arch booted normally after USB
+removal. AHCI and SCRIN diagnostics remain QEMU-only.
+
+### Verified T440p checkpoint — December 16, 2026
+
+Tag `0.02.4` identifies commit `a2eb695`. The ordinary 64 MiB QEMU build
+passed three consecutive confirmed restarts in one QEMU session. The
+kernel read back from the stock Limine USB matched that ELF byte for byte.
+Its SHA-256 was
+`abca81953e8178d16b873b2143dce0ea3c6c5ad92f58ff219b81d9ae6d7242eb`.
+
+On the T440p, the invocation took about four seconds with three flashes.
+`VERSION` printed `OPUS FUNDAMENTUM 0.02.4`. The 40 KiB kernel included
+the 8 KiB double-fault stack. With the 64 KiB boot stack and zero pages
+allocated, core and total were both 104 KiB. The framebuffer used
+1,228,800 bytes.
+
+All five commands appeared in `HELP`. Ten `MEMORY` reports scrolled
+cleanly. `CLEAR` restored one upper-left prompt and Backspace worked.
+At the reboot question, N and Enter cancelled, X left the question open
+and Y restarted the machine. Selecting the USB again through F12 brought
+back the prompt with the same version and total. After shutdown and USB
+removal, Arch reached its usual login screen.
 
 ### Verified T440p checkpoint — December 4, 2026
 

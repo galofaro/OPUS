@@ -14,7 +14,8 @@ and a system small enough for one person to understand.
 
 Genesis established the keyboard-driven shell and closed at `0.01.3` on the
 ThinkPad T440p. Fundamentum builds on that shell to give the kernel control
-over physical memory.
+over physical memory and hardware interrupts. The current development
+version is `0.02.5`. The latest T440p checkpoint is [`0.02.5`](BUILD.md#verified-t440p-checkpoint--december-21-2026).
 
 The `0.02.1` memory inventory ran in 64 MiB QEMU and on the T440p.
 In 64 MiB QEMU, `0.02.2` passed checks for independent page writes,
@@ -40,12 +41,22 @@ diagnostic filled all 128 slots and reported `OBJECT POOL FULL` on the
 129th request. All objects kept their data. A second run in the same
 64 MiB QEMU boot reused the slots and kept the allocation at one page.
 
-The `0.02.4` development kernel reserves an 8 KiB emergency stack for
+The kernel reserves an 8 KiB emergency stack for
 double faults. In 64 MiB QEMU, both ordinary and memmap boots showed
 that only [vector 8](kernel/x86_64/IDT.md) selects this stack. The
 `make run-64m-df` diagnostic triggered a double fault. The handler
 halted with its stack pointer inside the emergency stack and the report
 still visible. The ordinary shell passed a separate boot check.
+
+The 100 Hz timer now paces the three startup flashes over 3.95 seconds.
+The shell supports `HELP`, `VERSION`, `MEMORY`, `CLEAR` and `REBOOT`.
+On the T440p, startup took about four seconds and a confirmed reboot
+returned to the shell after the owner selected the USB again.
+
+In 64 MiB QEMU, a separate [SCRIN diagnostic](BUILD.md#mount-a-scrin-reference-image-in-64-mib-qemu-f6b)
+mounts a prepared volume read-only through AHCI. It lists the root,
+resolves `WELCOME.TXT` to `Welcome.txt` and verifies the 14-byte file.
+Filesystem writes and physical storage tests are still pending.
 
 ## Development
 

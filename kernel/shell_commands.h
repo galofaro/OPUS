@@ -39,6 +39,11 @@ struct shell_reply
 };
 
 #ifdef OPUS_TEST_PCI
+#ifdef OPUS_TEST_SCRIN
+#include "scrin.h"
+/* Return one root listing line when this slot is a live child. */
+int shell_scrin_entry(unsigned id, char output[static SHELL_REPLY_SIZE]);
+#endif
 /* Format the saved QEMU controller and port inventory at startup. */
 void shell_pci_report(char output[static SHELL_REPLY_SIZE]);
 #endif
