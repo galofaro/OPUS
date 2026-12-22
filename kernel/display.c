@@ -158,6 +158,27 @@ void display_draw_char(unsigned char ch, unsigned left, unsigned top)
     draw_glyph(active_framebuffer, glyphs[ch], left, top, foreground_color);
 }
 
+/**
+ * display_invert_cell() - Swap foreground and black for a cursor
+ *
+ * @left: Cell x in pixels
+ * @top:  Cell y in pixels
+ */
+void display_invert_cell(unsigned left, unsigned top)
+{
+    const struct limine_framebuffer *fb = active_framebuffer;
+    volatile uint8_t *pixels = fb->address;
+    for (unsigned y = 0; y < DISPLAY_CELL_HEIGHT; ++y)
+    {
+        volatile uint32_t *row =
+            (volatile uint32_t *)(pixels + (top + y) * fb->pitch);
+        for (unsigned x = 0; x < DISPLAY_CELL_WIDTH; ++x)
+        {
+            row[left + x] ^= foreground_color;
+        }
+    }
+}
+
 void display_draw_cross(unsigned left, unsigned top)
 {
 	const struct limine_framebuffer *fb = active_framebuffer;

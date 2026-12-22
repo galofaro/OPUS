@@ -66,7 +66,7 @@ static void start_console(void)
     );
 #endif
 
-#ifdef OPUS_TEST_PCI
+#if defined(OPUS_TEST_PCI) && !defined(OPUS_VIGIL_DISK)
     ahci_probe();
 #endif
     /* Keep deliberate startup faults isolated from hardware interrupts. */

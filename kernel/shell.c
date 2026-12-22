@@ -1,4 +1,5 @@
 #include "shell.h"
+#include "editor.h"
 #include "display.h"
 #include "keyboard.h"
 #include "shell_commands.h"
@@ -8,7 +9,8 @@ enum
 {
     PROMPT_Y = 16,
     ROW_STEP = 24,
-    COMMAND_BUFFER_SIZE = 32
+    COMMAND_LIMIT = 31,
+    COMMAND_BUFFER_SIZE = 5 + 63 + 1
 };
 
 /* Erase the last typed character and return the new input column. */
@@ -89,6 +91,16 @@ static int confirm_reboot(void)
 static unsigned show_reply(struct shell_reply reply, unsigned x, unsigned y,
                            unsigned columns)
 {
+    if (reply.action == SHELL_EDIT)
+    {
+        const char *error = editor_run(reply.text);
+        if (error)
+        {
+            return draw_reply(error, x, next_row(y), columns);
+        }
+        display_clear_screen();
+        return PROMPT_Y;
+    }
     if (reply.action == SHELL_CLEAR)
     {
         display_clear_screen();
@@ -114,7 +126,7 @@ void shell_run_once(unsigned prompt_x)
 {
     unsigned prompt_y = PROMPT_Y;
     char output[SHELL_REPLY_SIZE];
-#ifdef OPUS_TEST_PCI
+#if defined(OPUS_TEST_PCI) && !defined(OPUS_VIGIL_DISK)
     shell_pci_report(output);
     unsigned width = (display_width() - prompt_x) / DISPLAY_CELL_WIDTH;
     prompt_y = draw_reply(output, prompt_x, prompt_y, width);
@@ -135,7 +147,8 @@ void shell_run_once(unsigned prompt_x)
 	const unsigned columns =
 		(display_width() - input_x) / DISPLAY_CELL_WIDTH;
 	unsigned column = 0;
-	char command[COMMAND_BUFFER_SIZE];
+    int overflow = 0;
+    char command[COMMAND_BUFFER_SIZE];
 	command[0] = '\0';
 	for (;;)
 	{
@@ -143,8 +156,10 @@ void shell_run_once(unsigned prompt_x)
 
 		if (ch == '\n')
 		{
-            struct shell_reply reply =
+            struct shell_reply reply = overflow ?
+                (struct shell_reply){ .text = "NAME TOO LONG" } :
                 shell_run_command(command, output, columns);
+            overflow = 0;
             prompt_y = show_reply(reply, input_x, prompt_y, columns);
             column = 0;
             command[0] = '\0';
@@ -154,18 +169,24 @@ void shell_run_once(unsigned prompt_x)
 
 		if (ch == '\b')
 		{
+            overflow = 0;
 			column = erase_last_char(command, column, input_x, prompt_y);
 			continue;
 		}
 
-		/*keep 1 byte for the terminator and keep reading at capacity*/
-		if (column < columns && column < sizeof(command) - 1)
-		{
-			command[column] = (char)ch;
-			display_draw_char(ch, input_x + column *
-					DISPLAY_CELL_WIDTH, prompt_y);
-			++column;
-			command[column] = '\0';
-		}
-	}
+        int edit = shell_edit_name(command) != 0;
+        unsigned limit = edit ? sizeof command - 1 : COMMAND_LIMIT;
+        if (column < columns && column < limit)
+        {
+            command[column] = (char)ch;
+            display_draw_char(ch, input_x + column * DISPLAY_CELL_WIDTH,
+                              prompt_y);
+            ++column;
+            command[column] = '\0';
+        }
+        else if (edit)
+        {
+            overflow = 1;
+        }
+    }
 }

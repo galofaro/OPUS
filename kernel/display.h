@@ -21,6 +21,7 @@ uint64_t display_framebuffer_bytes(void);
 
 /* Call drawing functions after successful display initialization. */
 void display_draw_char(unsigned char ch, unsigned left, unsigned top);
+void display_invert_cell(unsigned left, unsigned top);
 void display_draw_cross(unsigned left, unsigned top);
 void display_clear_cell(unsigned left, unsigned top);
 void display_clear_screen(void);

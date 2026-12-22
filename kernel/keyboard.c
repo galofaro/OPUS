@@ -1,4 +1,5 @@
 #include "keyboard.h"
+#include "x86_64/timer.h"
 
 /* Read one byte from an x86 I/O port */
 static uint8_t read_port_byte(uint16_t port)
@@ -26,7 +27,14 @@ static uint8_t read_keyboard_byte(void)
     }
 }
 
-unsigned char keyboard_read_char(void)
+/**
+ * read_key() - Decode translated scan codes with shared held-key state
+ *
+ * @editor: Enable navigation and limited hardware repeat
+ *
+ * Return: One mapped key.
+ */
+static unsigned char read_key(int editor)
 {
 	/* Map translated keyboard scan codes to uppercase letters,
 	 * space, and editing. */
@@ -69,58 +77,102 @@ unsigned char keyboard_read_char(void)
         RIGHT_SHIFT = 0x36
     };
 
-	/* Preserve held-key state between calls */
-	static uint8_t key_down[128];
+    static const unsigned char navigation[128] =
+    {
+        [0x47] = KEY_HOME, [0x48] = KEY_UP, [0x4b] = KEY_LEFT,
+        [0x4d] = KEY_RIGHT, [0x4f] = KEY_END, [0x50] = KEY_DOWN,
+        [0x53] = KEY_DELETE
+    };
+    static uint8_t held[256];
+    static uint64_t last_repeat;
 
-	for (;;) {
-		uint8_t byte = read_keyboard_byte();
-
-		/*Consume extended sequences before decoding ordinary keys. */
-		if (byte == 0xe0){
-			(void)read_keyboard_byte();
-			continue;
-		}
-		if (byte == 0xe1){
-			for (unsigned i = 0; i < 5; ++i){
-				(void)read_keyboard_byte();
-			}
-			continue;
-		}
-
-        uint8_t code = byte & 0x7f;
-
-        if (byte & 0x80)
+    for (;;)
+    {
+        uint8_t byte = read_keyboard_byte();
+        if (byte == 0xe1)
         {
-            key_down[code] = 0;
+            for (unsigned i = 0; i < 5; ++i)
+            {
+                (void)read_keyboard_byte();
+            }
             continue;
         }
-
-        if (key_down[code])
+        int extended = byte == 0xe0;
+        if (extended)
         {
-            continue;
+            byte = read_keyboard_byte();
         }
-
-        key_down[code] = 1;
-
-        unsigned char ch = keymap[code];
-        if (ch == 0)
+        unsigned code = byte & 0x7f;
+        unsigned index = code + extended * 128;
+        int repeat = held[index];
+        held[index] = !(byte & 0x80);
+        if (!held[index])
         {
             continue;
         }
-
-        int shifted = key_down[LEFT_SHIFT] || key_down[RIGHT_SHIFT];
-
-        if (shifted && shifted_symbols[code] != 0)
+        unsigned char ch = extended ? navigation[code] : keymap[code];
+        if (repeat)
+        {
+            if (!editor || (ch != '\b' && (!extended || !ch)) ||
+                timer_ticks() - last_repeat < 5)
+            {
+                continue;
+            }
+            last_repeat = timer_ticks();
+        }
+        if (editor && (held[0x1d] || held[0x9d]))
+        {
+            continue;
+        }
+        if (extended)
+        {
+            if (editor && ch)
+            {
+                return ch;
+            }
+            continue;
+        }
+        if (editor && code == 0x3c)
+        {
+            return KEY_SAVE;
+        }
+        if (editor && (code == 1 || code == 15))
+        {
+            return code == 1 ? KEY_ESCAPE : '\t';
+        }
+        if (!ch)
+        {
+            continue;
+        }
+        int shifted = held[LEFT_SHIFT] || held[RIGHT_SHIFT];
+        if (shifted && shifted_symbols[code])
         {
             return shifted_symbols[code];
         }
-
         if (!shifted && ch >= 'A' && ch <= 'Z')
         {
             return (unsigned char)(ch + 'a' - 'A');
         }
-
         return ch;
-   	}
+    }
+}
 
+/**
+ * keyboard_read_char() - Wait for fresh shell input
+ *
+ * Return: One ASCII character.
+ */
+unsigned char keyboard_read_char(void)
+{
+    return read_key(0);
+}
+
+/**
+ * keyboard_read_editor() - Wait for an editing key
+ *
+ * Return: ASCII or a keyboard_key value.
+ */
+unsigned char keyboard_read_editor(void)
+{
+    return read_key(1);
 }

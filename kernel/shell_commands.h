@@ -28,6 +28,7 @@ enum
 enum shell_action
 {
     SHELL_PRINT,
+    SHELL_EDIT,
     SHELL_CLEAR,
     SHELL_CONFIRM_REBOOT
 };
@@ -47,6 +48,9 @@ int shell_scrin_entry(unsigned id, char output[static SHELL_REPLY_SIZE]);
 /* Format the saved controller snapshot at startup. */
 void shell_pci_report(char output[static SHELL_REPLY_SIZE]);
 #endif
+
+/* Return a filename, an empty string, or null for another command. */
+const char *shell_edit_name(const char *command);
 
 /* The reply text may refer to command, output, or static text. */
 struct shell_reply shell_run_command(const char command[],

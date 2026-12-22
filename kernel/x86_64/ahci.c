@@ -211,6 +211,12 @@ static void probe_once(void)
 /* Only the reopen diagnostic repeats the entire controller visit. */
 void ahci_probe(void)
 {
+#ifdef OPUS_VIGIL_DISK
+    for (size_t i = 0; i < sizeof inventory; ++i)
+    {
+        ((volatile unsigned char *)&inventory)[i] = 0;
+    }
+#endif
 #ifdef OPUS_TEST_SCRIN_REOPEN
 #ifdef OPUS_TEST_SCRIN_BOUNDARY
     const unsigned visits = 3;

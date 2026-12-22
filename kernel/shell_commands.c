@@ -38,6 +38,34 @@ static int command_equals(const char input[], const char expected[])
     return expected[i] == '\0';
 }
 
+/**
+ * shell_edit_name() - Recognise EDIT without folding the filename
+ *
+ * @command: Terminated input
+ *
+ * Return: Name or empty string for EDIT, otherwise null.
+ */
+const char *shell_edit_name(const char *command)
+{
+    char verb[5];
+    unsigned i = 0;
+    while (i < 4 && command[i])
+    {
+        verb[i] = command[i];
+        ++i;
+    }
+    verb[i] = 0;
+    if (!command_equals(verb, "EDIT") || (command[i] && command[i] != ' '))
+    {
+        return 0;
+    }
+    while (command[i] == ' ')
+    {
+        ++i;
+    }
+    return command + i;
+}
+
 /* Append a zero-terminated string and return the new end position. */
 static char *append_text(char output[], const char text[])
 {
@@ -730,6 +758,12 @@ struct shell_reply shell_run_command(const char command[],
 {
     const char *reply = command;
 
+    const char *name = shell_edit_name(command);
+    if (name)
+    {
+        return (struct shell_reply){ .text = name, .action = SHELL_EDIT };
+    }
+
     if (command_equals(command, "CLEAR"))
     {
         return (struct shell_reply){ .text = "", .action = SHELL_CLEAR };
@@ -746,7 +780,7 @@ struct shell_reply shell_run_command(const char command[],
     if (command_equals(command, "HELP"))
     {
         static const char help_list[] = "COMMANDS HELP VERSION MEMORY CLEAR"
-        " REBOOT"
+        " REBOOT\nEDIT [NAME]  VIGIL - F2 SAVE  ESC EXIT"
 #ifdef OPUS_TEST_MEMMAP
         " MAP ALLOC FREE PAGECHECK OBJECTCHECK OBJECTFULL"
 #endif

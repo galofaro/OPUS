@@ -1,3 +1,4 @@
+.DEFAULT_GOAL := all
 CC = clang
 LD = x86_64-elf-ld
 BUILD = build
@@ -13,7 +14,29 @@ CFLAGS += -Ikernel -Ivendor/limine-12.11.2/include
 OBJECTS += $(BUILD)/gdt.o $(BUILD)/gdt_entry.o \
            $(BUILD)/timer_entry.o $(BUILD)/pit.o $(BUILD)/paging.o \
            $(BUILD)/exceptions.o $(BUILD)/exceptions_entry.o $(BUILD)/pic.o
-OBJECTS += $(BUILD)/pci.o
+OBJECTS += $(BUILD)/pci.o $(BUILD)/editor.o $(BUILD)/editor_screen.o
+$(BUILD)/editor.o $(BUILD)/editor_screen.o: $(BUILD)/%.o: kernel/%.c \
+        kernel/editor.h kernel/keyboard.h kernel/display.h kernel/scrin.h \
+        kernel/scrin_document.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+$(BUILD)/shell.o: kernel/editor.h
+$(BUILD)/keyboard.o: kernel/x86_64/timer.h
+
+override VIGIL_IMAGE := build/storage/f7/vigil.img
+ifeq ($(VIGIL_DISK),1)
+ifneq ($(BUILD),build/f7)
+$(error Use the isolated build/f7 directory for VIGIL storage)
+endif
+ifneq ($(OPUS_TEST_SCRIN_GUARD)$(SCRIN_PAYLOAD),1)
+$(error VIGIL needs independent guarded storage)
+endif
+CFLAGS += -DOPUS_VIGIL_DISK
+OBJECTS += $(BUILD)/scrin_document.o $(BUILD)/scrin_alloc.o
+$(BUILD)/scrin_document.o $(BUILD)/scrin_alloc.o: $(BUILD)/%.o: kernel/%.c \
+        kernel/scrin.h kernel/scrin_document.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+$(BUILD)/ahci_io.o: kernel/scrin_document.h
+endif
 ifeq ($(OPUS_TEST_AHCI_PORTS),1)
 ifneq ($(OPUS_TEST_AHCI_REGS),1)
 $(error SATA port discovery requires OPUS_TEST_AHCI_REGS=1)
@@ -514,7 +537,11 @@ check-scrin-payload: check-scrin-file
 	    48b3f6a0150ed25310ed5f4fa7ebfc87c056eb1792bba89893b13a93e418d314 \
 	    "$(SCRIN_RW_FILE)" | shasum -a 256 -c -
 
-ifeq ($(SCRIN_PAYLOAD),fault)
+ifeq ($(VIGIL_DISK),1)
+run-64m: | check-vigil-image
+override QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,file=$(VIGIL_IMAGE)" \
+               -device ide-hd,drive=scrin,bus=ide.1,serial=OPUS-SCRIN-RW
+else ifeq ($(SCRIN_PAYLOAD),fault)
 run-64m: | check-scrin-retry
 override QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,snapshot=on,file=$(SCRIN_RETRY_FILE)" \
                -device ide-hd,drive=scrin,bus=ide.1,serial=OPUS-SCRIN-RW
@@ -554,6 +581,32 @@ override STORAGE_IMAGE = build/storage/f5c/opus-data.img
 endif
 STORAGE_DRIVE = -drive "if=none,id=opusdata,format=raw,file=$(STORAGE_IMAGE)" \
                 -device ide-hd,drive=opusdata,bus=ide.1,serial=OPUS-DATA
+
+.PHONY: check-vigil
+check-vigil: $(BUILD)/scrin
+	$(CC) -std=c11 -Wall -Wextra -Wpedantic -Ikernel tools/editor_check.c \
+	    kernel/editor.c -o "$(BUILD)/editor-check"
+	"$(BUILD)/editor-check"
+	$(CC) -std=c11 -Wall -Wextra -Wpedantic -Ikernel -DOPUS_VIGIL_DISK \
+	    -DOPUS_TEST_SCRIN_GUARD tools/document_check.c kernel/scrin.c \
+	    kernel/scrin_alloc.c kernel/scrin_document.c -o "$(BUILD)/document-check"
+	@set -e; dir=$$(mktemp -d "$(BUILD)/vigil-tests.XXXXXX"); \
+	"$<" --fixture writable "$$dir/writable.img" >/dev/null; \
+	"$<" --fixture full "$$dir/full.img" >/dev/null; \
+	"$(BUILD)/document-check" "$$dir/writable.img" "$$dir/full.img"
+
+.PHONY: vigil-kernel run-64m-vigil check-vigil-image
+vigil-kernel:
+	$(MAKE) -B BUILD=build/f7 $(SCRIN_GUARD_FLAGS) VIGIL_DISK=1 build/f7/opus-64m.img
+
+run-64m-vigil:
+	$(MAKE) -B BUILD=build/f7 $(SCRIN_GUARD_FLAGS) VIGIL_DISK=1 run-64m
+
+check-vigil-image: $(BUILD)/scrin
+	mkdir -p build/storage/f7
+	test -e "$(VIGIL_IMAGE)" || "$<" --fixture writable "$(VIGIL_IMAGE)"
+	test -f "$(VIGIL_IMAGE)" && test ! -L "$(VIGIL_IMAGE)" && \
+	    test "$$(wc -c < "$(VIGIL_IMAGE)")" -eq 67108864
 
 .PHONY: run-64m-storage
 run-64m-storage: QEMU_STORAGE = $(STORAGE_DRIVE)

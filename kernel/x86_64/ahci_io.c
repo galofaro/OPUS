@@ -1,5 +1,11 @@
 #include "ahci.h"
 #include "memory.h"
+#ifdef OPUS_VIGIL_DISK
+#include "scrin_document.h"
+#ifndef OPUS_TEST_SCRIN_GUARD
+#error "VIGIL requires guarded Q35 storage"
+#endif
+#endif
 
 /* Q35 diagnostic only. Port register indices count 32-bit words. */
 enum
@@ -15,7 +21,7 @@ enum
     PORT_ERRORS = 0x7d800000u,
     IDENTIFY = 0xec, READ_DMA_EXT = 0x25,
 #if defined(OPUS_TEST_WRITE) || defined(OPUS_TEST_SCRIN_STORE) || \
-    defined(OPUS_TEST_SCRIN_PUBLISH)
+    defined(OPUS_TEST_SCRIN_PUBLISH) || defined(OPUS_VIGIL_DISK)
     WRITE_DMA_EXT = 0x35, FLUSH_CACHE_EXT = 0xea,
     HEADER_WRITE = 1u << 6,
 #endif
@@ -44,8 +50,11 @@ struct transfer
     int retain;
 #ifdef OPUS_TEST_SCRIN_STORE
     int payload_authorized;
-#elif defined(OPUS_TEST_SCRIN_PUBLISH)
+#elif defined(OPUS_TEST_SCRIN_PUBLISH) || defined(OPUS_VIGIL_DISK)
     const uint8_t *sector;
+#ifdef OPUS_VIGIL_DISK
+    struct scrin_device *device;
+#endif
 #endif
 };
 
@@ -143,7 +152,7 @@ static void prepare(struct transfer *dma, unsigned opcode, uint64_t lba)
     page->list[2] = dma->physical + offsetof(struct dma_page, table);
     page->table[0] = 0x8027u | (opcode << 16);
 #if defined(OPUS_TEST_WRITE) || defined(OPUS_TEST_SCRIN_STORE) || \
-    defined(OPUS_TEST_SCRIN_PUBLISH)
+    defined(OPUS_TEST_SCRIN_PUBLISH) || defined(OPUS_VIGIL_DISK)
     if (opcode == FLUSH_CACHE_EXT)
     {
         return;
@@ -153,7 +162,7 @@ static void prepare(struct transfer *dma, unsigned opcode, uint64_t lba)
         page->list[0] |= HEADER_WRITE;
         for (unsigned i = 0; i < BLOCK_BYTES; ++i)
         {
-#ifdef OPUS_TEST_SCRIN_PUBLISH
+#if defined(OPUS_TEST_SCRIN_PUBLISH) || defined(OPUS_VIGIL_DISK)
             page->data[i] = dma->sector[i];
 #elif defined(OPUS_TEST_SCRIN_STORE)
             page->data[i] = payload_byte((lba - PAYLOAD_LBA) * BLOCK_BYTES + i);
@@ -230,7 +239,28 @@ static const char *transfer_one(uintptr_t base, unsigned index,
                                 uint64_t lba)
 {
     unsigned expected_bytes = BLOCK_BYTES;
-#ifdef OPUS_TEST_SCRIN_PUBLISH
+#ifdef OPUS_VIGIL_DISK
+    if (opcode == WRITE_DMA_EXT || opcode == FLUSH_CACHE_EXT)
+    {
+        const struct scrin_device *d = dma->device;
+        if (!d || !dma->sector || index != 1)
+        {
+            return "WRITE NOT AUTHORIZED";
+        }
+        unsigned first = d->inactive ? SCRIN_BLOCKS - SCRIN_RESERVED : 1;
+        unsigned header = d->inactive ? SCRIN_BLOCKS - 1 : 0;
+        unsigned block = lba / (SCRIN_BLOCK_BYTES / BLOCK_BYTES);
+        int data = block >= SCRIN_RESERVED &&
+                   block < SCRIN_BLOCKS - SCRIN_RESERVED && block == d->payload;
+        if (opcode == WRITE_DMA_EXT && !data &&
+            lba != header * (SCRIN_BLOCK_BYTES / BLOCK_BYTES) &&
+            block - first >= SCRIN_RESERVED - 1)
+        {
+            return "TRANSFER OUTSIDE SAVE PLAN";
+        }
+        expected_bytes = opcode == FLUSH_CACHE_EXT ? 0 : BLOCK_BYTES;
+    }
+#elif defined(OPUS_TEST_SCRIN_PUBLISH)
     if (opcode == WRITE_DMA_EXT || opcode == FLUSH_CACHE_EXT)
     {
         enum { SECTORS = SCRIN_BLOCK_BYTES / BLOCK_BYTES };
@@ -682,7 +712,9 @@ static const char *check_full(struct disk_reader *disk, struct scrin_space *spac
 }
 #endif
 
-#ifdef OPUS_TEST_SCRIN_PUBLISH
+#endif
+
+#if defined(OPUS_TEST_SCRIN_PUBLISH) || defined(OPUS_VIGIL_DISK)
 /**
  * write_fixture() - Issue one header sector or one allowed block
  *
@@ -700,12 +732,16 @@ static const char *write_fixture(void *context, unsigned block,
     struct transfer *dma = disk->dma;
     unsigned port = disk->report->target;
     enum { SECTORS = SCRIN_BLOCK_BYTES / BLOCK_BYTES };
+#ifdef OPUS_VIGIL_DISK
+    int header = block == 0 || block == SCRIN_BLOCKS - 1;
+#else
     int header = block == SCRIN_NEXT_HEADER;
     if (!header && block - SCRIN_NEXT_METADATA >= SCRIN_RESERVED - 1 &&
         !(SCRIN_REPLACE && block - SCRIN_BOUNDARY_START < 2))
     {
         return "INVALID FIXTURE BLOCK";
     }
+#endif
     const char *error = 0;
     for (unsigned i = 0; !error && i < (header ? 1 : SECTORS); ++i)
     {
@@ -722,6 +758,7 @@ static const char *write_fixture(void *context, unsigned block,
 }
 #endif
 
+#ifdef OPUS_TEST_SCRIN_PAYLOAD
 #if (defined(OPUS_TEST_SCRIN_PUBLISH) || defined(OPUS_TEST_SCRIN_PUBLISHED)) && \
     !defined(OPUS_TEST_SCRIN_FAULT)
 /**
@@ -873,6 +910,64 @@ static const char *payload_test(struct disk_reader *disk,
 #endif
 #endif
 
+#ifdef OPUS_VIGIL_DISK
+static struct scrin_document *request;
+static int saving;
+static int suspended;
+
+/**
+ * write_document() - Flush each block before readback
+ *
+ * @context: Disk visit
+ * @block:   SCRIN block
+ * @data:    Source bytes
+ *
+ * Return: Zero or transfer error.
+ */
+static const char *write_document(void *context, unsigned block,
+                                  const uint8_t *data)
+{
+    return write_fixture(context, block, data, 1);
+}
+
+/**
+ * ahci_document() - Reopen the dedicated Q35 disk for one operation
+ *
+ * @file: Document with block buffer
+ * @save: Nonzero for publication
+ *
+ * Return: Zero or storage error.
+ */
+const char *ahci_document(struct scrin_document *file, int save)
+{
+    if (suspended)
+    {
+        return "DISK ACCESS SUSPENDED";
+    }
+    uint64_t flags;
+    __asm__ volatile ("pushfq; popq %0; cli" : "=r"(flags) : : "memory");
+    request = file;
+    saving = save;
+    ahci_probe();
+    request = 0;
+    const struct ahci_inventory *report = ahci_inventory();
+    if (flags & (1u << 9))
+    {
+        __asm__ volatile ("sti" ::: "memory");
+    }
+    if (report->error || report->phase)
+    {
+        suspended = 1;
+        if (save)
+        {
+            return "SAVE STATUS UNCERTAIN";
+        }
+        return report->error ? report->error : report->io_error;
+    }
+    return report->io_error;
+}
+#endif
+
 /**
  * check_fixture() - Run the selected SCRIN check within one AHCI visit
  *
@@ -902,6 +997,16 @@ static const char *check_fixture(uintptr_t base, struct ahci_inventory *report,
 #endif
     struct disk_reader disk = {base, report, dma};
     struct scrin_volume *v = &report->volume;
+#ifdef OPUS_VIGIL_DISK
+    struct scrin_device device =
+    {
+        .context = &disk, .read = read_scrin, .write = write_document
+    };
+    dma->device = saving ? &device : 0;
+    error = scrin_document_io(v, &device, request, saving);
+    dma->device = 0;
+    return error;
+#else
     uint64_t sectors = report->ports[report->target].sectors;
 #if defined(OPUS_TEST_SCRIN_PLAN) || defined(OPUS_TEST_SCRIN_PAYLOAD)
     struct scrin_space space;
@@ -996,6 +1101,7 @@ static const char *check_fixture(uintptr_t base, struct ahci_inventory *report,
         v->file_error = scrin_verify_file(v, id, read_scrin, &disk);
     }
     return 0;
+#endif
 #endif
 }
 #else
@@ -1128,6 +1234,12 @@ void ahci_check_io(uintptr_t base, struct ahci_inventory *report)
     if (!report->io_error)
     {
         report->io_error = check_scratch(base, report, &dma);
+    }
+#endif
+#ifdef OPUS_VIGIL_DISK
+    if (dma.retain)
+    {
+        suspended = 1;
     }
 #endif
     if (!dma.retain && !memory_release_page(frame))

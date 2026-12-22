@@ -68,7 +68,8 @@ static uint32_t update(uint32_t crc, const uint8_t *p, unsigned bytes)
     return crc;
 }
 
-#if defined(OPUS_TEST_SCRIN_SUCCESSOR) || defined(OPUS_TEST_SCRIN_PAYLOAD)
+#if defined(OPUS_TEST_SCRIN_SUCCESSOR) || defined(OPUS_TEST_SCRIN_PAYLOAD) || \
+    defined(OPUS_VIGIL_DISK)
 /**
  * scrin_crc_update() - Extend a diagnostic SCRIN checksum
  *
@@ -165,7 +166,7 @@ static int same_name(const char *a, const char *b)
 }
 
 /* Check the permitted set for one name component. */
-static int valid_name(const uint8_t *p, unsigned n)
+int scrin_valid_name(const uint8_t *p, unsigned n)
 {
     if (!n || n > 63 || p[0] == ' ' || p[n - 1] == ' ' || p[n - 1] == '.')
     {
@@ -234,6 +235,7 @@ static const char *record(struct scrin_entry *entry, unsigned id,
                           const uint8_t *p)
 {
     entry->type = p[0];
+    entry->read_only = p[1];
     if (!id && (p[0] != SCRIN_DIRECTORY || p[2] || get(p + 4, 4)))
     {
         return "INVALID ROOT";
@@ -251,7 +253,7 @@ static const char *record(struct scrin_entry *entry, unsigned id,
     {
         return "INVALID RECORD";
     }
-    if ((id && !valid_name(p + 32, p[2])) ||
+    if ((id && !scrin_valid_name(p + 32, p[2])) ||
         !zero(p + 32 + p[2], 64 - p[2]))
     {
         return "INVALID NAME";
@@ -496,7 +498,7 @@ const char *scrin_mount_space(struct scrin_volume *v, scrin_reader read,
 #ifdef OPUS_TEST_SCRIN_GUARD
     /* Only a read-only remount may recover without a bitmap pair.
      * Preflight and publication always request both maps. */
-#ifdef OPUS_TEST_SCRIN_FAULT
+#if defined(OPUS_TEST_SCRIN_FAULT) || defined(OPUS_VIGIL_DISK)
     int require_pair = space != NULL;
 #else
     int require_pair = 1;
@@ -513,10 +515,12 @@ const char *scrin_mount_space(struct scrin_volume *v, scrin_reader read,
             return "WRONG SCRIN VOLUME UUID";
         }
     }
+#ifndef OPUS_VIGIL_DISK
     if (slots[newest].generation == UINT64_MAX)
     {
         return "GENERATION LIMIT";
     }
+#endif
 #endif
     v->slot = newest;
     v->warning = slots[1 - newest].error;

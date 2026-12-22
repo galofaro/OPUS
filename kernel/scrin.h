@@ -25,6 +25,7 @@ struct scrin_entry
     uint32_t record_crc;
     uint8_t parent;
     uint8_t type;
+    uint8_t read_only;
     char name[64];
 };
 
@@ -72,7 +73,8 @@ enum scrin_result scrin_plan_file(const struct scrin_space *space,
 const char *scrin_check_plan(const struct scrin_space *space);
 #endif
 
-#if defined(OPUS_TEST_SCRIN_SUCCESSOR) || defined(OPUS_TEST_SCRIN_PAYLOAD)
+#if defined(OPUS_TEST_SCRIN_SUCCESSOR) || defined(OPUS_TEST_SCRIN_PAYLOAD) || \
+    defined(OPUS_VIGIL_DISK)
 /* Extend the unfinalised CRC over one metadata or content span. */
 uint32_t scrin_crc_update(uint32_t crc, const uint8_t *data, unsigned size);
 #endif
@@ -142,6 +144,8 @@ const char *scrin_mount_space(struct scrin_volume *volume, scrin_reader read,
 /* Validate both generations on a read-only, single-volume device. */
 const char *scrin_mount(struct scrin_volume *volume, scrin_reader read,
                         void *context, uint64_t blocks);
+
+int scrin_valid_name(const uint8_t *name, unsigned length);
 
 /* Resolve a child using ASCII case folding. Return -1 if absent. */
 int scrin_lookup(const struct scrin_volume *volume, unsigned parent,
