@@ -14,6 +14,16 @@ OBJECTS += $(BUILD)/gdt.o $(BUILD)/gdt_entry.o \
            $(BUILD)/timer_entry.o $(BUILD)/pit.o $(BUILD)/paging.o \
            $(BUILD)/exceptions.o $(BUILD)/exceptions_entry.o $(BUILD)/pic.o
 OBJECTS += $(BUILD)/pci.o
+ifeq ($(OPUS_TEST_AHCI_REGS),1)
+ifneq ($(OPUS_TEST_PCI),1)
+$(error AHCI register discovery requires OPUS_TEST_PCI=1)
+endif
+ifneq ($(filter 1 write verify,$(OPUS_TEST_READ) $(OPUS_TEST_SCRIN) \
+        $(OPUS_TEST_MISSING) $(F5C)),)
+$(error AHCI register discovery cannot include storage I/O)
+endif
+CFLAGS += -DOPUS_TEST_AHCI_REGS
+endif
 ifeq ($(OPUS_TEST_PCI), 1)
 CFLAGS += -DOPUS_TEST_PCI
 OBJECTS += $(BUILD)/ahci.o
@@ -240,6 +250,18 @@ run-64m-storage: run-64m
 .PHONY: run-64m-pci
 run-64m-pci:
 	$(MAKE) BUILD="$(BUILD)/pci" OPUS_TEST_PCI=1 run-64m-storage
+
+# Rebuild in isolation so an older storage kernel cannot be reused.
+# Register discovery needs only the snapshot boot drive.
+AHCI_REGS_BUILD = $(BUILD)/ahci-regs
+.PHONY: ahci-regs-kernel run-64m-ahci-regs
+ahci-regs-kernel:
+	$(MAKE) -B BUILD="$(AHCI_REGS_BUILD)" OPUS_TEST_PCI=1 \
+	    OPUS_TEST_AHCI_REGS=1 "$(AHCI_REGS_BUILD)/opus-64m.img"
+
+run-64m-ahci-regs:
+	$(MAKE) -B BUILD="$(AHCI_REGS_BUILD)" OPUS_TEST_PCI=1 \
+	    OPUS_TEST_AHCI_REGS=1 QEMU_STORAGE= run-64m
 
 .PHONY: run-64m-read
 run-64m-read:

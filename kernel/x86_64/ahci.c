@@ -5,8 +5,10 @@ enum
 {
     AHCI_CLASS = 0x010601,
     PCI_MEMORY_ENABLE = 1u << 1,
+    HOST_CAPABILITIES = 0x00,
     HOST_CONTROL = 0x04,
     PORTS_IMPLEMENTED = 0x0c,
+    AHCI_VERSION = 0x10,
     PORT_SIGNATURE = 0x24,
     PORT_STATUS = 0x28
 };
@@ -20,6 +22,51 @@ static uint32_t read_register(uintptr_t base, unsigned offset)
     return *(const volatile uint32_t *)(base + offset);
 }
 
+#ifdef OPUS_TEST_AHCI_REGS
+#if !defined(OPUS_TEST_PCI) || defined(OPUS_TEST_READ)
+#error "AHCI register discovery requires PCI without storage I/O"
+#endif
+
+/* Snapshot global registers only. Report device errors through inventory
+ * so the paging visitor can report mapping and cleanup failures separately. */
+static int inspect_registers(uintptr_t base)
+{
+    inventory.control = read_register(base, HOST_CONTROL);
+    if (inventory.control == UINT32_MAX || !(inventory.control & (1u << 31)))
+    {
+        inventory.error = "AHCI DISABLED OR UNAVAILABLE";
+        return 1;
+    }
+    if (inventory.control & 1u)
+    {
+        inventory.error = "AHCI RESET IN PROGRESS";
+        return 1;
+    }
+
+    inventory.capabilities = read_register(base, HOST_CAPABILITIES);
+    inventory.implemented = read_register(base, PORTS_IMPLEMENTED);
+    inventory.version = read_register(base, AHCI_VERSION);
+    if (inventory.capabilities == UINT32_MAX ||
+        inventory.version == UINT32_MAX || !inventory.version)
+    {
+        inventory.error = "INVALID AHCI CAPABILITIES OR VERSION";
+        return 1;
+    }
+
+    /* CAP.NP is zero-based. PI may have gaps between implemented ports. */
+    unsigned limit = (inventory.capabilities & 0x1fu) + 1u;
+    unsigned count = 0;
+    for (uint32_t mask = inventory.implemented; mask; mask >>= 1)
+    {
+        count += mask & 1u;
+    }
+    if (!count || count > limit)
+    {
+        inventory.error = "INVALID AHCI PORT MASK";
+    }
+    return 1;
+}
+#else
 /* Inspect the ports and run the selected diagnostic before unmapping BAR5. */
 static int inspect_ports(uintptr_t base)
 {
@@ -61,8 +108,9 @@ static int inspect_ports(uintptr_t base)
 #endif
     return 1;
 }
+#endif
 
-/* Limit device memory access to the verified single-page Q35 layout. */
+/* Validate PCI configuration before mapping the controller for one visit. */
 void ahci_probe(void)
 {
     if (!pci_find_class(AHCI_CLASS, &inventory.address))
@@ -75,12 +123,23 @@ void ahci_probe(void)
     inventory.identity = pci_read_config32(a.bus, a.device, a.function, 0);
     inventory.class_code =
         pci_read_config32(a.bus, a.device, a.function, 0x08) >> 8;
-    if (inventory.identity != 0x29228086u ||
-        inventory.class_code != AHCI_CLASS)
+    int q35 = inventory.identity == 0x29228086u;
+#ifdef OPUS_TEST_AHCI_REGS
+    /* Only the register visitor may inspect the T440p controller. */
+    int t440p = inventory.identity == 0x8c038086u;
+    if ((!q35 && !t440p) || inventory.class_code != AHCI_CLASS ||
+        a.bus != 0 || a.device != 0x1f || a.function != 2)
+    {
+        inventory.error = "UNSUPPORTED AHCI CONTROLLER";
+        return;
+    }
+#else
+    if (!q35 || inventory.class_code != AHCI_CLASS)
     {
         inventory.error = "Q35 AHCI CHECK FAIL";
         return;
     }
+#endif
 
     uint32_t bar = pci_read_config32(a.bus, a.device, a.function, 0x24);
     inventory.bar5 = bar;
@@ -103,7 +162,12 @@ void ahci_probe(void)
         return;
     }
 #endif
-    if (!paging_visit_device(bar, inspect_ports))
+#ifdef OPUS_TEST_AHCI_REGS
+    int visited = paging_visit_device(bar, inspect_registers);
+#else
+    int visited = paging_visit_device(bar, inspect_ports);
+#endif
+    if (!visited)
     {
         inventory.error = "AHCI MAPPING OR CLEANUP FAILED";
     }

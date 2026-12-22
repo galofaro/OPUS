@@ -294,6 +294,62 @@ Finally boot `make run-64m`. Verify three flashes, the ordinary
 `HELP` list, `UNKNOWN COMMAND` for both `PFTEST` and `GPTEST`, and
 a working `VERSION` command.
 
+## Inspect AHCI global registers in 64 MiB QEMU
+
+Run `make run-64m-ahci-regs` to rebuild the isolated diagnostic in
+`build/ahci-regs/` and boot q35 with only the snapshot boot drive.
+Use `make ahci-regs-kernel` to build the same ELF and image without booting.
+Both targets enable `OPUS_TEST_PCI` and `OPUS_TEST_AHCI_REGS`. Keep them
+separate from the storage I/O and SCRIN targets.
+
+The diagnostic checks class `010601` and address `00:1f.2`. It accepts
+the q35 controller (`8086:2922`) or the T440p controller (`8086:8c03`).
+It reads BAR5 and PCI Command at boot and requires memory decoding and
+a nonzero, 4 KiB-aligned, non-prefetchable 32-bit memory BAR. Only the
+four global registers below are read from the temporary mapping.
+
+QEMU 11.1.3 with q35 reported the following values on 0.02.6.
+
+```text
+BAR5 81010000
+AHCI REGISTER DISCOVERY
+CAP C0141F05
+GHC 80000000
+PI  0000003F
+VS  00010000
+AHCI REGISTER CHECK PASS
+```
+
+Confirm the prompt responds to `VERSION`, `HELP` and `MEMORY` and reports
+zero allocated KiB. A failed probe should print an error without a pass
+line and return to the prompt. Record physical values separately. The
+QEMU-only loader must stay off the T440p USB.
+
+### T440p AHCI register diagnostic — 0.02.6
+
+The owner verified the replacement kernel on the dedicated USB byte for
+byte and booted it with stock Limine. The tested ELF had SHA-256
+`d9c045a4f1e5fc476b5285489a45f821be5f61b29d5bd41b37a459e5080c65a2`.
+Both the cold boot and the warm restart reported the same values for
+the Intel controller at `00:1f.2` (`8086:8c03`).
+
+```text
+BAR5 F163C000
+AHCI REGISTER DISCOVERY
+CAP D730FF45
+GHC 80000000
+PI  00000021
+VS  00010300
+AHCI REGISTER CHECK PASS
+```
+
+The controller exposes ports 0 and 5. This build read only the global
+registers. Device types and port assignments remain unverified. Startup
+took about four seconds with three flashes. MEMORY reported a 48 KiB
+kernel, 64 KiB stack, 112 KiB total, zero allocated and a 1,228,800-byte
+framebuffer. Shell and reboot checks passed. Arch booted normally after
+power-off and USB removal.
+
 ## Mount a SCRIN reference image in 64 MiB QEMU (F6b)
 
 Run `make check-scrin` from the project root. This builds both C tools,
@@ -394,7 +450,8 @@ framebuffer occupied 1,228,800 bytes.
 The built-in keyboard, 31-character input limit, shell, scrolling and
 `CLEAR` passed. Reboot cancellation, invalid confirmation and confirmed
 restart passed. F12 returned to OPUS and Arch booted normally after USB
-removal. AHCI and SCRIN diagnostics remain QEMU-only.
+removal. At this checkpoint the AHCI and SCRIN diagnostics had run only
+in QEMU.
 
 ### Verified T440p checkpoint — December 16, 2026
 

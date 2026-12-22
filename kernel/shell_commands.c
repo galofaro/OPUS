@@ -69,6 +69,21 @@ static char *append_hex(char *end, uint32_t value, unsigned digits)
     return end;
 }
 
+#ifdef OPUS_TEST_AHCI_REGS
+/* Print the validated snapshot after the controller has been unmapped. */
+static void show_registers(char *end, const struct ahci_inventory *report)
+{
+    end = append_text(end, "\nAHCI REGISTER DISCOVERY\nCAP ");
+    end = append_hex(end, report->capabilities, 8);
+    end = append_text(end, "\nGHC ");
+    end = append_hex(end, report->control, 8);
+    end = append_text(end, "\nPI  ");
+    end = append_hex(end, report->implemented, 8);
+    end = append_text(end, "\nVS  ");
+    end = append_hex(end, report->version, 8);
+    append_text(end, "\nAHCI REGISTER CHECK PASS");
+}
+#else
 /* Decode link detection separately from the device signature. */
 static const char *port_description(const struct ahci_port *port)
 {
@@ -87,6 +102,7 @@ static const char *port_description(const struct ahci_port *port)
         default: return "LINK UP";
     }
 }
+#endif
 
 #ifdef OPUS_TEST_SCRIN
 /* Format the saved mount status without reopening the controller. */
@@ -254,6 +270,9 @@ void shell_pci_report(char output[static SHELL_REPLY_SIZE])
         append_text(append_text(end, "\n"), report->error);
         return;
     }
+#ifdef OPUS_TEST_AHCI_REGS
+    show_registers(end, report);
+#else
 #ifdef OPUS_TEST_MISSING
     end = append_text(end, "\nPORT MASK ");
 #else
@@ -290,6 +309,7 @@ void shell_pci_report(char output[static SHELL_REPLY_SIZE])
     }
 #ifdef OPUS_TEST_READ
     show_read_result(end, report);
+#endif
 #endif
 }
 #endif

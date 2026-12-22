@@ -54,10 +54,15 @@ The shell supports `HELP`, `VERSION`, `MEMORY`, `CLEAR` and `REBOOT`.
 On the T440p, startup took about four seconds and a confirmed reboot
 returned to the shell after the owner selected the USB again.
 
+The [0.02.6 AHCI diagnostic](BUILD.md#t440p-ahci-register-diagnostic--0026)
+read the T440p controller's global registers on cold and warm boots.
+Both reported ports 0 and 5 as implemented. The diagnostic issued no
+disk commands.
+
 In 64 MiB QEMU, a separate [SCRIN diagnostic](BUILD.md#mount-a-scrin-reference-image-in-64-mib-qemu-f6b)
 mounts a prepared volume read-only through AHCI. It lists the root,
 resolves `WELCOME.TXT` to `Welcome.txt` and verifies the 14-byte file.
-Filesystem writes and physical storage tests are still pending.
+Filesystem writes and physical disk I/O tests are still pending.
 
 ## Development
 

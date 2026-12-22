@@ -55,8 +55,16 @@ struct ahci_inventory
     uint32_t identity;
     uint32_t class_code;
     uint32_t bar5;
+#ifdef OPUS_TEST_AHCI_REGS
+    /* Saved register values in CAP, GHC, PI and VS order. */
+    uint32_t capabilities;
+    uint32_t control;
+    uint32_t implemented;
+    uint32_t version;
+#else
     uint32_t implemented;
     struct ahci_port ports[AHCI_Q35_PORTS];
+#endif
     const char *error;
 #ifdef OPUS_TEST_READ
     struct ahci_io_stats stats;
@@ -74,7 +82,7 @@ struct ahci_inventory
 void ahci_check_io(uintptr_t base, struct ahci_inventory *report);
 #endif
 
-/* Inspect the Q35 controller once during boot with interrupts disabled. */
+/* Inspect the selected controller once during boot with interrupts disabled. */
 void ahci_probe(void);
 
 /* Return the saved values after the temporary mapping has been removed. */
