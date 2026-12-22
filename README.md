@@ -70,8 +70,17 @@ verified empty and 4,097-byte files, and planned allocation across both
 retained generations. The [RAM preview](BUILD.md#preview-scrin-generation-5-in-ram-f6c)
 mounted generation 5 and recovered generation 4 after a simulated header
 error. The [dedicated target check](BUILD.md#check-the-dedicated-scrin-write-target-in-qemu-f6c)
-passed with writes disabled. Persistent SCRIN changes and physical disk
-I/O tests remain pending.
+passed with writes disabled. A separate [payload test](BUILD.md#persist-the-scrin-payload-in-qemu-f6c)
+wrote blocks 21–22 and verified the contents in a fresh QEMU process.
+The [publication test](BUILD.md#publish-scrin-generation-5-in-qemu-f6c)
+then created Boundary.txt in A at generation 5. The next publication
+created [Empty.txt in B at generation 6](BUILD.md#create-emptytxt-in-scrin-generation-6-f6c)
+with zero data blocks and retained A at 5. The [generation 7 update](BUILD.md#update-boundarytxt-in-scrin-generation-7-f6c)
+replaced Boundary.txt in A while preserving Empty.txt and the original
+contents in B6. The [generation 8 deletion](BUILD.md#delete-boundarytxt-in-scrin-generation-8-f6c)
+removed Boundary.txt from B and kept Empty.txt readable. A7 retains the
+updated file for recovery. These tests use a dedicated QEMU fixture.
+Physical disk I/O tests remain pending.
 
 ## Development
 

@@ -30,6 +30,47 @@ $(error AHCI register discovery cannot include storage I/O)
 endif
 CFLAGS += -DOPUS_TEST_AHCI_REGS
 endif
+ifneq ($(strip $(SCRIN_PAYLOAD)),)
+ifneq ($(OPUS_TEST_SCRIN_GUARD),1)
+$(error SCRIN payload requires the dedicated target checks)
+endif
+ifeq ($(SCRIN_PAYLOAD),write)
+ifneq ($(BUILD),build/f6c-payload-write)
+$(error Use the isolated payload write target)
+endif
+CFLAGS += -DOPUS_TEST_SCRIN_STORE
+else ifeq ($(SCRIN_PAYLOAD),verify)
+ifneq ($(BUILD),build/f6c-payload-verify)
+$(error Use the isolated payload verification target)
+endif
+else ifneq ($(filter publish empty update delete,$(SCRIN_PAYLOAD)),)
+ifneq ($(BUILD),build/f6c-$(SCRIN_PAYLOAD))
+$(error Use the isolated publication target)
+endif
+CFLAGS += -DOPUS_TEST_SCRIN_PUBLISH
+OBJECTS += $(BUILD)/scrin_successor.o
+$(BUILD)/scrin_successor.o: kernel/scrin_successor.c kernel/scrin.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+else ifneq ($(filter published empty-verify update-verify delete-verify,$(SCRIN_PAYLOAD)),)
+ifneq ($(BUILD),build/f6c-$(SCRIN_PAYLOAD))
+$(error Use the isolated publication verifier)
+endif
+CFLAGS += -DOPUS_TEST_SCRIN_PUBLISHED
+else
+$(error Invalid SCRIN payload mode)
+endif
+ifneq ($(filter empty empty-verify,$(SCRIN_PAYLOAD)),)
+CFLAGS += -DOPUS_TEST_SCRIN_EMPTY
+else ifneq ($(filter update update-verify,$(SCRIN_PAYLOAD)),)
+CFLAGS += -DOPUS_TEST_SCRIN_UPDATE
+else ifneq ($(filter delete delete-verify,$(SCRIN_PAYLOAD)),)
+CFLAGS += -DOPUS_TEST_SCRIN_DELETE
+endif
+CFLAGS += -DOPUS_TEST_SCRIN_PAYLOAD
+OBJECTS += $(BUILD)/scrin_alloc.o
+$(BUILD)/scrin_alloc.o: kernel/scrin_alloc.c kernel/scrin.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+endif
 ifeq ($(OPUS_TEST_SCRIN_GUARD),1)
 ifneq ($(OPUS_TEST_PCI)$(OPUS_TEST_READ)$(OPUS_TEST_SCRIN),111)
 $(error SCRIN preflight requires PCI, READ and SCRIN)
@@ -322,7 +363,7 @@ run-64m-scrin-boundary:
 	$(MAKE) -B BUILD="$(SCRIN_BOUNDARY_BUILD)" $(SCRIN_BOUNDARY_FLAGS) \
 	    SCRIN_IMAGE="$(BUILD)/storage/f6c/boundary.img" run-64m
 
-# Only this dry run attaches the dedicated raw file without a snapshot.
+# Preflight and payload diagnostics share the dedicated device identity.
 SCRIN_GUARD_BUILD = $(BUILD)/f6c-guard
 SCRIN_GUARD_FLAGS = OPUS_TEST_PCI=1 OPUS_TEST_READ=1 OPUS_TEST_SCRIN=1 \
                     OPUS_TEST_SCRIN_GUARD=1
@@ -335,21 +376,113 @@ run-64m-scrin-guard:
 	$(MAKE) -B BUILD="$(SCRIN_GUARD_BUILD)" $(SCRIN_GUARD_FLAGS) run-64m
 
 override SCRIN_RW_FILE := build/storage/f6c/writable.img
-check-scrin-target:
+.PHONY: run-64m-scrin-payload run-64m-scrin-payload-verify check-scrin-payload
+run-64m-scrin-payload:
+	$(MAKE) -B BUILD=build/f6c-payload-write $(SCRIN_GUARD_FLAGS) \
+	    SCRIN_PAYLOAD=write run-64m
+	$(MAKE) check-scrin-payload
+
+run-64m-scrin-payload-verify:
+	$(MAKE) -B BUILD=build/f6c-payload-verify $(SCRIN_GUARD_FLAGS) \
+	    SCRIN_PAYLOAD=verify run-64m
+
+.PHONY: run-64m-scrin-publish run-64m-scrin-published check-scrin-published
+run-64m-scrin-publish:
+	$(MAKE) -B BUILD=build/f6c-publish $(SCRIN_GUARD_FLAGS) SCRIN_PAYLOAD=publish run-64m
+	$(MAKE) check-scrin-published
+
+run-64m-scrin-published:
+	$(MAKE) -B BUILD=build/f6c-published $(SCRIN_GUARD_FLAGS) SCRIN_PAYLOAD=published run-64m
+
+check-scrin-published: check-scrin-file
+	printf '%s  %s\n' \
+	    7ee21fe5c1968a3aca2a2ed1702daa92fe99eb05b69cbff3c915ed9b47e92a76 \
+	    "$(SCRIN_RW_FILE)" | shasum -a 256 -c -
+
+.PHONY: run-64m-scrin-empty run-64m-scrin-empty-verify check-scrin-empty
+run-64m-scrin-empty:
+	$(MAKE) -B BUILD=build/f6c-empty $(SCRIN_GUARD_FLAGS) SCRIN_PAYLOAD=empty run-64m
+	$(MAKE) check-scrin-empty
+
+run-64m-scrin-empty-verify:
+	$(MAKE) -B BUILD=build/f6c-empty-verify $(SCRIN_GUARD_FLAGS) \
+	    SCRIN_PAYLOAD=empty-verify run-64m
+
+check-scrin-empty: check-scrin-file
+	printf '%s  %s\n' \
+	    fae7dc25ad4d47d5955d931bc205cd7cccc26a3c034ef9f6f251811b29de8aa4 \
+	    "$(SCRIN_RW_FILE)" | shasum -a 256 -c -
+
+.PHONY: run-64m-scrin-update run-64m-scrin-update-verify check-scrin-update
+run-64m-scrin-update:
+	$(MAKE) -B BUILD=build/f6c-update $(SCRIN_GUARD_FLAGS) \
+	    SCRIN_PAYLOAD=update run-64m
+	$(MAKE) check-scrin-update
+
+run-64m-scrin-update-verify:
+	$(MAKE) -B BUILD=build/f6c-update-verify $(SCRIN_GUARD_FLAGS) \
+	    SCRIN_PAYLOAD=update-verify run-64m
+
+check-scrin-update: check-scrin-file
+	printf '%s  %s\n' \
+	    6bc5d570a2130ba3d514af98e5ca2bd72df47878cbb92b8ace64aba03a86954b \
+	    "$(SCRIN_RW_FILE)" | shasum -a 256 -c -
+
+.PHONY: run-64m-scrin-delete run-64m-scrin-delete-verify check-scrin-delete
+run-64m-scrin-delete:
+	$(MAKE) -B BUILD=build/f6c-delete $(SCRIN_GUARD_FLAGS) \
+	    SCRIN_PAYLOAD=delete run-64m
+	$(MAKE) check-scrin-delete
+
+run-64m-scrin-delete-verify:
+	$(MAKE) -B BUILD=build/f6c-delete-verify $(SCRIN_GUARD_FLAGS) \
+	    SCRIN_PAYLOAD=delete-verify run-64m
+
+check-scrin-delete: check-scrin-file
+	printf '%s  %s\n' \
+	    8825b69d84d42fe681ba676e50c51f1676625fd5e32ab1742fb2bd5dc8eced0e \
+	    "$(SCRIN_RW_FILE)" | shasum -a 256 -c -
+
+.PHONY: check-scrin-file
+check-scrin-file:
 	@set -e; for item in build build/storage build/storage/f6c "$(SCRIN_RW_FILE)"; do \
 	    test ! -L "$$item" || { echo "Refusing symlink $$item"; exit 1; }; \
 	done; \
 	test -f "$(SCRIN_RW_FILE)" && test -w "$(SCRIN_RW_FILE)" && \
 	test "$$(stat -f '%l:%z' "$(SCRIN_RW_FILE)")" = "1:67108864" || \
 	    { echo "Expected a dedicated writable 64 MiB regular file"; exit 1; }
+check-scrin-target: check-scrin-file
 	printf '%s  %s\n' \
 	    daf259c26b4d411b3c723a0b118321d62707b32cfbca441616533fdccf32c597 \
 	    "$(SCRIN_RW_FILE)" | shasum -a 256 -c -
 
+# Expected full image derived independently from the two host fixtures.
+check-scrin-payload: check-scrin-file
+	printf '%s  %s\n' \
+	    48b3f6a0150ed25310ed5f4fa7ebfc87c056eb1792bba89893b13a93e418d314 \
+	    "$(SCRIN_RW_FILE)" | shasum -a 256 -c -
+
 ifeq ($(OPUS_TEST_SCRIN_GUARD),1)
+ifneq ($(filter published empty,$(SCRIN_PAYLOAD)),)
+run-64m: | check-scrin-published
+else ifneq ($(filter publish verify,$(SCRIN_PAYLOAD)),)
+run-64m: | check-scrin-payload
+else ifneq ($(filter empty-verify update,$(SCRIN_PAYLOAD)),)
+run-64m: | check-scrin-empty
+else ifneq ($(filter update-verify delete,$(SCRIN_PAYLOAD)),)
+run-64m: | check-scrin-update
+else ifeq ($(SCRIN_PAYLOAD),delete-verify)
+run-64m: | check-scrin-delete
+else
 run-64m: | check-scrin-target
+endif
+ifneq ($(filter verify published empty-verify update-verify delete-verify,$(SCRIN_PAYLOAD)),)
+override QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,snapshot=on,file=$(SCRIN_RW_FILE)" \
+               -device ide-hd,drive=scrin,bus=ide.1,serial=OPUS-SCRIN-RW
+else
 override QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,file=$(SCRIN_RW_FILE)" \
                -device ide-hd,drive=scrin,bus=ide.1,serial=OPUS-SCRIN-RW
+endif
 else ifeq ($(OPUS_TEST_SCRIN),1)
 QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,snapshot=on,file=$(SCRIN_IMAGE)" \
                -device ide-hd,drive=scrin,bus=ide.1,serial=OPUS-SCRIN

@@ -191,7 +191,13 @@ static void show_read_result(char *end, const struct ahci_inventory *report)
         end = append_text(end, "\nRECOVERY WARNING ");
         end = append_text(end, v->warning);
     }
+#ifdef OPUS_TEST_SCRIN_PUBLISH
+    end = append_text(end, "\nSCRIN 1.0 PUBLISHED ");
+#elif defined(OPUS_TEST_SCRIN_PAYLOAD) && !defined(OPUS_TEST_SCRIN_PUBLISHED)
+    end = append_text(end, "\nSCRIN 1.0 METADATA UNCHANGED ");
+#else
     end = append_text(end, "\nSCRIN 1.0 READ ONLY ");
+#endif
     end = append_text(end, v->slot ? "B GENERATION " : "A GENERATION ");
     end = append_unsigned_decimal(end, v->generation);
     int id = scrin_lookup(v, 0, "WELCOME.TXT");
@@ -202,7 +208,33 @@ static void show_read_result(char *end, const struct ahci_inventory *report)
         end = append_text(end, " ");
         end = append_text(end, v->file_error ? v->file_error : "CONTENT OK");
     }
-#ifdef OPUS_TEST_SCRIN_GUARD
+#if defined(OPUS_TEST_SCRIN_PUBLISH) || defined(OPUS_TEST_SCRIN_PUBLISHED)
+#ifdef OPUS_TEST_SCRIN_DELETE
+    end = append_text(end, "\nBOUNDARY.TXT ABSENT  A GENERATION 7 VALID");
+    end = append_text(end, "\nEMPTY.TXT 0 BYTES 0 BLOCKS READ OK");
+    end = append_text(end, "\nBLOCKS 21-22 FREE  23-24 PROTECTED");
+#elif defined(OPUS_TEST_SCRIN_UPDATE)
+    end = append_text(end, "\nBOUNDARY.TXT 4097 BYTES BLOCKS 23-24 OK");
+    end = append_text(end, "\nCRC 3F081963  B GENERATION 6 VALID");
+    end = append_text(end, "\nEMPTY.TXT 0 BYTES 0 BLOCKS READ OK");
+#else
+    end = append_text(end, "\nBOUNDARY.TXT 4097 BYTES BLOCKS 21-22 OK");
+#ifdef OPUS_TEST_SCRIN_EMPTY
+    end = append_text(end, "\nCRC 7AB57AFE  A GENERATION 5 VALID");
+    end = append_text(end, "\nEMPTY.TXT 0 BYTES 0 BLOCKS READ OK");
+#else
+    end = append_text(end, "\nCRC 7AB57AFE  B GENERATION 4 VALID");
+#endif
+#endif
+#elif defined(OPUS_TEST_SCRIN_PAYLOAD)
+#ifdef OPUS_TEST_SCRIN_STORE
+    end = append_text(end, "\nF6C BLOCKS 21-22 WRITE FLUSH READBACK OK");
+#else
+    end = append_text(end, "\nF6C BLOCKS 21-22 READ ONLY VERIFY OK");
+#endif
+    end = append_text(end, "\n4097 BYTES CRC 7AB57AFE 4095 ZERO BYTES");
+    end = append_text(end, "\nBOUNDARY.TXT UNPUBLISHED");
+#elif defined(OPUS_TEST_SCRIN_GUARD)
     end = append_text(end, "\nOPUS-SCRIN-RW PREFLIGHT OK");
     end = append_text(end, "\nTWO VALID GENERATIONS  WRITES DISABLED");
 #elif defined(OPUS_TEST_SCRIN_SUCCESSOR)

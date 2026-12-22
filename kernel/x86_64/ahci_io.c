@@ -14,7 +14,8 @@ enum
     BUSY_OR_DRQ = 0x88, ERROR_OR_FAULT = 0x21,
     PORT_ERRORS = 0x7d800000u,
     IDENTIFY = 0xec, READ_DMA_EXT = 0x25,
-#ifdef OPUS_TEST_WRITE
+#if defined(OPUS_TEST_WRITE) || defined(OPUS_TEST_SCRIN_STORE) || \
+    defined(OPUS_TEST_SCRIN_PUBLISH)
     WRITE_DMA_EXT = 0x35, FLUSH_CACHE_EXT = 0xea,
     HEADER_WRITE = 1u << 6,
 #endif
@@ -41,6 +42,11 @@ struct transfer
     uint32_t physical;
     struct ahci_io_stats *stats;
     int retain;
+#ifdef OPUS_TEST_SCRIN_STORE
+    int payload_authorized;
+#elif defined(OPUS_TEST_SCRIN_PUBLISH)
+    const uint8_t *sector;
+#endif
 };
 
 /* Timer interrupts are masked here, so bound each wait by register polls. */
@@ -92,7 +98,40 @@ static uint8_t scratch_byte(unsigned i)
 }
 #endif
 
-/* Build slot zero. Only data commands need a physical region descriptor. */
+#ifdef OPUS_TEST_SCRIN_PAYLOAD
+enum
+{
+    PAYLOAD_BLOCK = SCRIN_DELETE ? 23 : 21,
+    PAYLOAD_LBA = PAYLOAD_BLOCK * (SCRIN_BLOCK_BYTES / BLOCK_BYTES),
+    PAYLOAD_SECTORS = 2 * SCRIN_BLOCK_BYTES / BLOCK_BYTES
+};
+
+/**
+ * payload_byte() - Generate the Boundary.txt fixture including padding
+ *
+ * @offset:  Byte within the two-block run, 0 through 8191
+ *
+ * Return: Repeated alphabet, final punctuation or zero padding.
+ */
+static uint8_t payload_byte(unsigned offset)
+{
+    if (offset < SCRIN_BLOCK_BYTES)
+    {
+        return (SCRIN_DELETE ? 'a' : 'A') + offset % 26;
+    }
+    return offset == SCRIN_BLOCK_BYTES ? (SCRIN_DELETE ? '?' : '!') : 0;
+}
+#endif
+
+/**
+ * prepare() - Encode a single slot-zero ATA command
+ *
+ * @dma:     Active command page and sector buffer
+ * @opcode:  ATA command selected by the diagnostic
+ * @lba:     Validated sector number for a data transfer
+ *
+ * A flush has no data descriptor. Writes generate one sector at a time.
+ */
 static void prepare(struct transfer *dma, unsigned opcode, uint64_t lba)
 {
     volatile struct dma_page *page = dma->page;
@@ -103,7 +142,8 @@ static void prepare(struct transfer *dma, unsigned opcode, uint64_t lba)
     page->list[0] = 5u;
     page->list[2] = dma->physical + offsetof(struct dma_page, table);
     page->table[0] = 0x8027u | (opcode << 16);
-#ifdef OPUS_TEST_WRITE
+#if defined(OPUS_TEST_WRITE) || defined(OPUS_TEST_SCRIN_STORE) || \
+    defined(OPUS_TEST_SCRIN_PUBLISH)
     if (opcode == FLUSH_CACHE_EXT)
     {
         return;
@@ -113,7 +153,13 @@ static void prepare(struct transfer *dma, unsigned opcode, uint64_t lba)
         page->list[0] |= HEADER_WRITE;
         for (unsigned i = 0; i < BLOCK_BYTES; ++i)
         {
+#ifdef OPUS_TEST_SCRIN_PUBLISH
+            page->data[i] = dma->sector[i];
+#elif defined(OPUS_TEST_SCRIN_STORE)
+            page->data[i] = payload_byte((lba - PAYLOAD_LBA) * BLOCK_BYTES + i);
+#else
             page->data[i] = scratch_byte(i);
+#endif
         }
     }
 #endif
@@ -168,12 +214,55 @@ static const char *issue(volatile uint32_t *port, struct transfer *dma,
     return "AHCI TIMEOUT";
 }
 
-/* Borrow an idle port for one command. Never restart firmware DMA. */
+/**
+ * transfer_one() - Borrow an idle AHCI port for one bounded command
+ *
+ * @base:    Temporary controller mapping
+ * @index:   Implemented Q35 port number
+ * @dma:     Active transfer state, retained if DMA cannot safely stop
+ * @opcode:  ATA command
+ * @lba:     Sector number for a data transfer
+ *
+ * Return: Zero on completion or a diagnostic error string.
+ */
 static const char *transfer_one(uintptr_t base, unsigned index,
                                 struct transfer *dma, unsigned opcode,
                                 uint64_t lba)
 {
     unsigned expected_bytes = BLOCK_BYTES;
+#ifdef OPUS_TEST_SCRIN_PUBLISH
+    if (opcode == WRITE_DMA_EXT || opcode == FLUSH_CACHE_EXT)
+    {
+        enum { SECTORS = SCRIN_BLOCK_BYTES / BLOCK_BYTES };
+        uint64_t offset = lba - SCRIN_NEXT_METADATA * SECTORS;
+        int replacement = SCRIN_REPLACE &&
+            lba - SCRIN_BOUNDARY_START * SECTORS < 2 * SECTORS;
+        if (index != 1 || !dma->sector ||
+            (opcode == WRITE_DMA_EXT && !replacement &&
+             lba != SCRIN_NEXT_HEADER * SECTORS &&
+             offset >= (SCRIN_RESERVED - 1) * SECTORS))
+        {
+            return "TRANSFER OUTSIDE SCRIN PLAN";
+        }
+        expected_bytes = opcode == FLUSH_CACHE_EXT ? 0 : BLOCK_BYTES;
+    }
+#elif defined(OPUS_TEST_SCRIN_STORE)
+    if (opcode == WRITE_DMA_EXT || opcode == FLUSH_CACHE_EXT)
+    {
+        if (!dma->payload_authorized || index != 1)
+        {
+            return "SCRIN TRANSFER NOT AUTHORIZED";
+        }
+        if (opcode == FLUSH_CACHE_EXT)
+        {
+            expected_bytes = 0;
+        }
+        else if (lba < PAYLOAD_LBA || lba >= PAYLOAD_LBA + PAYLOAD_SECTORS)
+        {
+            return "WRITE OUTSIDE SCRIN PAYLOAD";
+        }
+    }
+#endif
 #ifdef OPUS_TEST_WRITE
     if (opcode == WRITE_DMA_EXT && (index != 1 || lba != SCRATCH_LBA))
     {
@@ -449,6 +538,232 @@ static const char *read_boundary(const struct scrin_volume *v,
 }
 #endif
 
+#ifdef OPUS_TEST_SCRIN_PAYLOAD
+/**
+ * check_payload() - Inspect both complete blocks through the device
+ *
+ * @disk:   Validated SCRIN device for this visit
+ * @blank:  Require all zeros before the first write when nonzero
+ *
+ * Compare padding too, but include only logical bytes in the CRC.
+ *
+ * Return: Zero on an exact match or the first transfer or content error.
+ */
+static const char *check_payload(struct disk_reader *disk, int blank)
+{
+    uint8_t data[SCRIN_BLOCK_BYTES];
+    uint32_t crc = UINT32_MAX;
+    for (unsigned i = 0; i < 2; ++i)
+    {
+        const char *error = read_scrin(disk, PAYLOAD_BLOCK + i, data);
+        if (error)
+        {
+            return error;
+        }
+        for (unsigned j = 0; j < sizeof data; ++j)
+        {
+            unsigned offset = i * SCRIN_BLOCK_BYTES + j;
+            if (data[j] != (blank ? 0 : payload_byte(offset)))
+            {
+                return blank ? "PAYLOAD NOT EMPTY" : "PAYLOAD MISMATCH";
+            }
+        }
+        crc = scrin_crc_update(crc, data, i ? 1 : sizeof data);
+    }
+    uint32_t expected = SCRIN_DELETE ? 0x3f081963u : 0x7ab57afeu;
+    return blank || ~crc == expected ? 0 : "PAYLOAD CRC ERROR";
+}
+
+#ifdef OPUS_TEST_SCRIN_PUBLISH
+/**
+ * write_fixture() - Issue one header sector or one allowed block
+ *
+ * @context:  Preflighted Q35 disk on port one
+ * @block:    Inactive metadata or planned replacement block
+ * @data:     Source bytes valid through command completion
+ * @flush:    Request a cache flush at a phase boundary
+ *
+ * Return: Zero on completion or the first transfer error.
+ */
+static const char *write_fixture(void *context, unsigned block,
+                                const uint8_t *data, int flush)
+{
+    struct disk_reader *disk = context;
+    struct transfer *dma = disk->dma;
+    unsigned port = disk->report->target;
+    enum { SECTORS = SCRIN_BLOCK_BYTES / BLOCK_BYTES };
+    int header = block == SCRIN_NEXT_HEADER;
+    if (!header && block - SCRIN_NEXT_METADATA >= SCRIN_RESERVED - 1 &&
+        !(SCRIN_REPLACE && block - SCRIN_BOUNDARY_START < 2))
+    {
+        return "INVALID FIXTURE BLOCK";
+    }
+    const char *error = 0;
+    for (unsigned i = 0; !error && i < (header ? 1 : SECTORS); ++i)
+    {
+        dma->sector = data + i * BLOCK_BYTES;
+        error = transfer_one(disk->base, port, dma, WRITE_DMA_EXT,
+                             block * SECTORS + i);
+    }
+    if (!error && flush)
+    {
+        error = transfer_one(disk->base, port, dma, FLUSH_CACHE_EXT, 0);
+    }
+    dma->sector = 0;
+    return error;
+}
+#endif
+
+#if defined(OPUS_TEST_SCRIN_PUBLISH) || defined(OPUS_TEST_SCRIN_PUBLISHED)
+/**
+ * check_publication() - Inspect the physical successor index and contents
+ *
+ * @disk:   Mounted guarded device
+ * @space:  Validated allocation maps
+ *
+ * Return: Zero if all files and the staged blocks match.
+ */
+static const char *check_publication(struct disk_reader *disk,
+                                     const struct scrin_space *space)
+{
+    struct scrin_volume *v = &disk->report->volume;
+    if (v->warning || v->slot != SCRIN_NEXT_SLOT ||
+        v->generation != SCRIN_NEXT_GENERATION ||
+        space->generation != v->generation ||
+        scrin_lookup(v, 0, "Welcome.txt") != 1 ||
+        scrin_lookup(v, 0, "Version.txt") != 2)
+    {
+        return "UNEXPECTED PUBLICATION";
+    }
+    int id = scrin_lookup(v, 0, "Boundary.txt");
+    if (SCRIN_DELETE)
+    {
+        struct scrin_plan plan;
+        if (id >= 0 || v->entries[3].type ||
+            space->used[0][2] != 0x97 || space->used[0][3] != 1 ||
+            space->used[1][2] != 0x17 || space->used[1][3] ||
+            scrin_plan_file(space, SCRIN_BLOCK_BYTES + 1, &plan) != SCRIN_FITS ||
+            plan.count != 1 || plan.runs[0].start != 21 || plan.runs[0].count != 2)
+        {
+            return "INVALID DELETION OR ALLOCATION";
+        }
+    }
+    else if (id != 3 || v->entries[3].length != SCRIN_BLOCK_BYTES + 1 ||
+             space->used[0][2] != (SCRIN_REPLACE ? 0x97 : 0x77) ||
+             space->used[0][3] != (SCRIN_REPLACE ? 1 : 0) ||
+             space->used[1][2] != (SCRIN_NEXT_GENERATION >= 6 ? 0x77 : 0x17))
+    {
+        return "UNEXPECTED BOUNDARY FILE";
+    }
+    if (SCRIN_CREATE_EMPTY)
+    {
+        for (unsigned i = 0; i < sizeof space->used[0]; ++i)
+        {
+            if (space->used[0][i] != space->used[1][i])
+            {
+                return "EMPTY FILE CHANGED BITMAP";
+            }
+        }
+    }
+    if (SCRIN_NEXT_GENERATION >= 6)
+    {
+        uint8_t guard = 0xa5;
+        if (scrin_lookup(v, 0, "EMPTY.TXT") != 4 || v->entries[4].length ||
+            scrin_read_file(v, 4, read_scrin, disk, &guard, 0) || guard != 0xa5)
+        {
+            return "EMPTY READ FAILED";
+        }
+    }
+    for (unsigned i = 1; i <= (SCRIN_DELETE ? 2 : 3); ++i)
+    {
+        const char *error = scrin_verify_file(v, i, read_scrin, disk);
+        if (error)
+        {
+            return error;
+        }
+    }
+    if (SCRIN_REPLACE)
+    {
+        uint8_t data[SCRIN_BLOCK_BYTES + 1];
+        const char *error = scrin_read_file(v, 3, read_scrin, disk,
+                                            data, sizeof data);
+        if (error)
+        {
+            return error;
+        }
+        for (unsigned i = 0; i < SCRIN_BLOCK_BYTES; ++i)
+        {
+            if (data[i] != 'a' + i % 26)
+            {
+                return "REPLACEMENT CONTENT ERROR";
+            }
+        }
+        if (data[SCRIN_BLOCK_BYTES] != '?' ||
+            ~scrin_crc_update(UINT32_MAX, data, sizeof data) != 0x3f081963u)
+        {
+            return "REPLACEMENT CRC ERROR";
+        }
+    }
+    /* The predecessor still owns the original, including its tail padding. */
+    return check_payload(disk, 0);
+}
+#endif
+
+#if !defined(OPUS_TEST_SCRIN_PUBLISHED) && !defined(OPUS_TEST_SCRIN_EMPTY) && \
+    !defined(OPUS_TEST_SCRIN_UPDATE) && !defined(OPUS_TEST_SCRIN_DELETE)
+/**
+ * payload_test() - Check that both generations still leave 21 and 22 free
+ *
+ * @disk:   Guarded device with verified live files
+ * @space:  Bitmaps from this mount
+ *
+ * Only the payload writer may fill the initially blank run. This check cannot
+ * publish a directory entry or change allocation metadata.
+ *
+ * Return: Zero after readback or the first failed check.
+ */
+static const char *payload_test(struct disk_reader *disk,
+                                const struct scrin_space *space)
+{
+    const struct scrin_volume *v = &disk->report->volume;
+    struct scrin_plan plan;
+    if (v->slot != 1 || v->generation != 4 || space->generation != 4 ||
+        scrin_lookup(v, 0, "Boundary.txt") >= 0 ||
+        scrin_plan_file(space, SCRIN_BLOCK_BYTES + 1, &plan) != SCRIN_FITS ||
+        plan.count != 1 || plan.runs[0].start != PAYLOAD_BLOCK ||
+        plan.runs[0].count != 2)
+    {
+        return "UNEXPECTED PAYLOAD PLAN";
+    }
+#ifdef OPUS_TEST_SCRIN_STORE
+    const char *error = check_payload(disk, 1);
+    if (error)
+    {
+        return error;
+    }
+    struct transfer *dma = disk->dma;
+    unsigned port = disk->report->target;
+    dma->payload_authorized = 1;
+    for (unsigned i = 0; i < PAYLOAD_SECTORS && !error; ++i)
+    {
+        error = transfer_one(disk->base, port, dma, WRITE_DMA_EXT,
+                             PAYLOAD_LBA + i);
+    }
+    if (!error)
+    {
+        error = transfer_one(disk->base, port, dma, FLUSH_CACHE_EXT, 0);
+    }
+    dma->payload_authorized = 0;
+    if (error)
+    {
+        return error;
+    }
+#endif
+    return check_payload(disk, 0);
+}
+#endif
+#endif
+
 /**
  * check_fixture() - Run the selected SCRIN check within one AHCI visit
  *
@@ -479,15 +794,17 @@ static const char *check_fixture(uintptr_t base, struct ahci_inventory *report,
     struct disk_reader disk = {base, report, dma};
     struct scrin_volume *v = &report->volume;
     uint64_t sectors = report->ports[report->target].sectors;
-#ifdef OPUS_TEST_SCRIN_PLAN
+#if defined(OPUS_TEST_SCRIN_PLAN) || defined(OPUS_TEST_SCRIN_PAYLOAD)
     struct scrin_space space;
     error = scrin_mount_space(v, read_scrin, &disk,
                               sectors / (SCRIN_BLOCK_BYTES / BLOCK_BYTES),
                               &space);
+#ifdef OPUS_TEST_SCRIN_PLAN
     if (!error)
     {
         error = scrin_check_plan(&space);
     }
+#endif
 #ifdef OPUS_TEST_SCRIN_SUCCESSOR
     if (!error)
     {
@@ -521,7 +838,29 @@ static const char *check_fixture(uintptr_t base, struct ahci_inventory *report,
             }
         }
     }
+#ifdef OPUS_TEST_SCRIN_PUBLISH
+#if defined(OPUS_TEST_SCRIN_EMPTY) || defined(OPUS_TEST_SCRIN_UPDATE) || \
+    defined(OPUS_TEST_SCRIN_DELETE)
+    error = check_payload(&disk, 0);
+#else
+    error = payload_test(&disk, &space);
+#endif
+    if (!error)
+    {
+        error = scrin_publish(v, &space, read_scrin, write_fixture, &disk);
+    }
+    if (error)
+    {
+        return error;
+    }
+    return check_publication(&disk, &space) ? "SAVE STATUS UNCERTAIN" : 0;
+#elif defined(OPUS_TEST_SCRIN_PUBLISHED)
+    return check_publication(&disk, &space);
+#elif defined(OPUS_TEST_SCRIN_PAYLOAD)
+    return payload_test(&disk, &space);
+#else
     return 0;
+#endif
 #elif defined(OPUS_TEST_SCRIN_REOPEN)
     return read_welcome(v, &disk);
 #else

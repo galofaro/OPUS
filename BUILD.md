@@ -596,9 +596,9 @@ the isolated boot image. This test exercises no persistent writes.
 
 ## Check the dedicated SCRIN write target in QEMU (F6c)
 
-This is the last verified F6c step on 0.02.8. For an existing fixture,
-skip creation and run `make check-scrin-target` to verify its original
-contents. Stop on a mismatch and retain the image for inspection.
+For a pristine fixture, run `make check-scrin-target`. If the payload
+has already been written, skip creation and use `make check-scrin-payload`
+instead. If neither matches, retain the image for inspection.
 
 Reserve `OPUS-SCRIN` for read-only diagnostics. The dedicated persistent
 raw image uses `OPUS-SCRIN-RW` on Q35 AHCI port 1. The boot disk stays
@@ -629,10 +629,136 @@ OPUS-SCRIN-RW PREFLIGHT OK
 TWO VALID GENERATIONS  WRITES DISABLED
 ```
 
-Quit QEMU and run `make check-scrin-target` again. The initial checksum
-is specific to this dry run. A later write test will need a separate
-post-write check. The UUID and serial distinguish test fixtures and can
-be copied. Keep physical devices and all reference images excluded.
+Quit QEMU and run `make check-scrin-target` again. The UUID and serial
+distinguish test fixtures and can be copied. Keep physical devices and
+all reference images excluded.
+
+## Persist the SCRIN payload in QEMU (F6c)
+
+Only the pristine fixture from the previous step accepts the one-time
+writer. The data disk is persistent, while the boot disk and firmware
+variables use snapshots. With no other guest using the image, run
+`make run-64m-scrin-payload` once. The target rebuilds the isolated
+writer and checks the entire original image before launch.
+
+The kernel repeats preflight and requires B at 4, no Boundary.txt,
+a plan of exactly blocks 21–22 and a blank target range. Only port 1
+LBAs 168–183 can receive writes. The guest flushes and reads back both
+blocks, including all zero padding. Expect these lines.
+
+```text
+F6C BLOCKS 21-22 WRITE FLUSH READBACK OK
+4097 BYTES CRC 7AB57AFE 4095 ZERO BYTES
+BOUNDARY.TXT UNPUBLISHED
+```
+
+Enter `quit` in the monitor. The launcher checks the resulting full-image
+SHA-256 against the original writable fixture with the two blocks from
+the host boundary fixture substituted at byte 86,016. The expected hash
+is `48b3f6a0150ed25310ed5f4fa7ebfc87c056eb1792bba89893b13a93e418d314`.
+Stop on any error and preserve the image. A failed transfer may have
+changed some sectors.
+
+For a staged payload before publication, use the following checks.
+
+```zsh
+make check-scrin-payload
+make run-64m-scrin-payload-verify
+```
+
+The fresh verifier contains no ATA writer and uses snapshots. Expect
+`F6C BLOCKS 21-22 READ ONLY VERIFY OK`. Both boots should list only
+Welcome.txt and Version.txt. Blocks 21–22 still appear free because this
+test leaves the headers, bitmaps and directories untouched.
+
+## Publish SCRIN generation 5 in QEMU (F6c)
+
+These checks apply only to the intermediate A5 image.
+
+```zsh
+make check-scrin-published
+make run-64m-scrin-published
+```
+
+Expect A at generation 5, B at generation 4, Welcome.txt (14 bytes),
+Version.txt (1 byte) and Boundary.txt (4,097 bytes, CRC 7AB57AFE).
+The published SHA-256 is
+`7ee21fe5c1968a3aca2a2ed1702daa92fe99eb05b69cbff3c915ed9b47e92a76`.
+
+For reproduction only, `make run-64m-scrin-publish` requires the exact
+staged image from the preceding section. This one-time operation changes
+the dedicated OPUS-SCRIN-RW disk on Q35 port 1. It validates the payload
+and the proposed successor, zeros sector 0, replaces sectors 8–143 and
+publishes sector 0 last. Each phase ends with a flush and readback.
+Expect `SCRIN 1.0 PUBLISHED A GENERATION 5`. Enter `quit` in the monitor
+to run the host hash check. On any failure preserve the image and
+inspect both slots read-only before considering another write.
+
+## Create Empty.txt in SCRIN generation 6 (F6c)
+
+These checks apply only to the intermediate B6 image.
+
+```zsh
+make check-scrin-empty
+make run-64m-scrin-empty-verify
+```
+
+Expect B at generation 6 and A at 5. The root retains Welcome.txt,
+Version.txt and Boundary.txt and adds Empty.txt at record 4. The reader
+checks identical allocation maps and a zero-capacity read that leaves
+the destination untouched. Expect `EMPTY.TXT 0 BYTES 0 BLOCKS READ OK`.
+The B6 SHA-256 is
+`fae7dc25ad4d47d5955d931bc205cd7cccc26a3c034ef9f6f251811b29de8aa4`.
+
+For reproduction only, `make run-64m-scrin-empty` requires the exact A5
+image. It changes only slot B on OPUS-SCRIN-RW at Q35 port 1. The guest
+zeros LBA 131064, replaces LBAs 130928–131063 and publishes the header
+at LBA 131064 last. Each phase includes a flush and readback. Exit with
+`quit` for the host hash check. Preserve the image on any error.
+
+## Update Boundary.txt in SCRIN generation 7 (F6c)
+
+These checks apply only to the intermediate A7 image.
+
+```zsh
+make check-scrin-update
+make run-64m-scrin-update-verify
+```
+
+Expect A7 with Boundary.txt at record 3 on blocks 23–24. It contains
+4,096 repeating lowercase alphabet bytes followed by a question mark
+(CRC 3F081963). Empty.txt at record 4 still reads zero bytes. B6
+retains the original uppercase pattern and exclamation mark on 21–22.
+The A7 image SHA-256 is
+`6bc5d570a2130ba3d514af98e5ca2bd72df47878cbb92b8ace64aba03a86954b`.
+
+For reproduction only, `make run-64m-scrin-update` requires the exact
+B6 image on the dedicated OPUS-SCRIN-RW device at Q35 port 1. It writes
+LBAs 184–199, retires A at LBA 0, replaces LBAs 8–143 and publishes
+the A7 header at LBA 0. Every phase ends with a flush and readback.
+Exit with `quit` for the host comparison. Preserve the image on error.
+
+## Delete Boundary.txt in SCRIN generation 8 (F6c)
+
+Keep the current `build/storage/f6c/writable.img` intact. Repeat the
+host hash check and boot the snapshot-only reader with these commands.
+
+```zsh
+make check-scrin-delete
+make run-64m-scrin-delete-verify
+```
+
+Expect B8 with Welcome.txt, Version.txt and Empty.txt at IDs 1, 2 and 4.
+Boundary.txt is absent. Both maps release blocks 21–22. The retained A7
+still references 23–24, so the allocator must protect those blocks.
+Deletion leaves the data bytes intact. The expected B8 SHA-256 is
+`8825b69d84d42fe681ba676e50c51f1676625fd5e32ab1742fb2bd5dc8eced0e`.
+
+For reproduction only, `make run-64m-scrin-delete` requires the exact
+A7 image on OPUS-SCRIN-RW at Q35 port 1. It zeros the header at LBA
+131064, writes B's directory and bitmap at LBAs 130928–131063, then
+publishes B8 at LBA 131064. Each phase ends with a flush and readback.
+Exit with `quit` for the host comparison. Preserve the image on error.
 
 ## Refresh an existing T440p test USB
 

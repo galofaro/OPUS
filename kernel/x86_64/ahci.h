@@ -2,6 +2,23 @@
 #define OPUS_AHCI_H
 
 #include "pci.h"
+#if defined(OPUS_TEST_SCRIN_DELETE) && \
+    ((!defined(OPUS_TEST_SCRIN_PUBLISH) && !defined(OPUS_TEST_SCRIN_PUBLISHED)) || \
+     defined(OPUS_TEST_SCRIN_EMPTY) || defined(OPUS_TEST_SCRIN_UPDATE))
+#error "Deletion requires an isolated publication or verification build"
+#endif
+#if defined(OPUS_TEST_SCRIN_PUBLISH) || defined(OPUS_TEST_SCRIN_PUBLISHED)
+#if !defined(OPUS_TEST_SCRIN_PAYLOAD) || defined(OPUS_TEST_SCRIN_STORE) || \
+    (defined(OPUS_TEST_SCRIN_PUBLISH) && defined(OPUS_TEST_SCRIN_PUBLISHED))
+#error "Publication requires a separate guarded payload build"
+#endif
+#endif
+#if defined(OPUS_TEST_SCRIN_STORE) && !defined(OPUS_TEST_SCRIN_PAYLOAD)
+#error "SCRIN store requires the payload diagnostic"
+#endif
+#if defined(OPUS_TEST_SCRIN_PAYLOAD) && !defined(OPUS_TEST_SCRIN_GUARD)
+#error "SCRIN payload requires target preflight"
+#endif
 #ifdef OPUS_TEST_SCRIN_GUARD
 #if !defined(OPUS_TEST_SCRIN) || !defined(OPUS_TEST_READ) || \
     !defined(OPUS_TEST_PCI) || defined(OPUS_TEST_SCRIN_PLAN) || \

@@ -68,9 +68,9 @@ static uint32_t update(uint32_t crc, const uint8_t *p, unsigned bytes)
     return crc;
 }
 
-#ifdef OPUS_TEST_SCRIN_SUCCESSOR
+#if defined(OPUS_TEST_SCRIN_SUCCESSOR) || defined(OPUS_TEST_SCRIN_PAYLOAD)
 /**
- * scrin_crc_update() - Share the reader's CRC with the staging diagnostic
+ * scrin_crc_update() - Extend a diagnostic SCRIN checksum
  *
  * @crc:   Running CRC, initially UINT32_MAX
  * @data:  Input bytes in volume order
