@@ -48,7 +48,10 @@ enum
     GENERATION_BLOCKS = 1 + BITMAP_BLOCKS + DIRECTORY_BLOCKS,
     WELCOME_BLOCK = GENERATION_BLOCKS,
     BOUNDARY_BLOCK = WELCOME_BLOCK + 1,
-    BOUNDARY_BYTES = BLOCK_BYTES + 1
+    BOUNDARY_BYTES = BLOCK_BYTES + 1,
+    SAVED_BOUNDARY = WELCOME_BLOCK + 3,
+    FILLER_START = SAVED_BOUNDARY + 2,
+    FILLER_BLOCKS = BLOCK_COUNT - GENERATION_BLOCKS - FILLER_START
 };
 
 _Static_assert(BLOCK_COUNT > 2 * GENERATION_BLOCKS, "No SCRIN data blocks");
@@ -461,7 +464,7 @@ enum fixture
     PREPARED, EMPTY, LOST_A, BAD_B, INVALID, VERSION, UUID_CONFLICT,
     DUPLICATE, CYCLE, DEPTH, OVERLAP, BITMAP, CONTENT, HISTORY, UNKNOWN,
     BAD_FEATURE, BAD_GEOMETRY, BAD_RECORD, BAD_EXTENT, NEWER_A,
-    BOUNDARY, BAD_BOUNDARY, ALLOCATION, WRITABLE
+    BOUNDARY, BAD_BOUNDARY, ALLOCATION, WRITABLE, FULL, RETRY
 };
 
 static const char *const cases[] =
@@ -469,7 +472,7 @@ static const char *const cases[] =
     "prepared", "empty", "lost-a", "bad-b", "invalid", "version", "uuid",
     "duplicate", "cycle", "depth", "overlap", "bitmap", "content", "history",
     "unknown", "feature", "geometry", "record", "extent", "newer-a",
-    "boundary", "bad-boundary", "allocation", "writable"
+    "boundary", "bad-boundary", "allocation", "writable", "full", "retry"
 };
 
 /* Make a structural fault in both tables before sealing their checksums. */
@@ -540,13 +543,17 @@ static void change_header(uint8_t *h, enum fixture test, unsigned slot)
     {
         h[0x40] = 3;
     }
-    if (test == WRITABLE)
+    if (test == WRITABLE || test == FULL || test == RETRY)
     {
         memcpy(h + 0x10, scrin_rw_uuid, sizeof scrin_rw_uuid);
     }
     if (test == ALLOCATION || test == WRITABLE)
     {
         write_le64(h + 0x40, 3 + slot);
+    }
+    if (test == FULL || test == RETRY)
+    {
+        write_le64(h + 0x40, 5 + slot);
     }
     write_le32(h + 0x78, 0);
     write_le32(h + 0x78, crc32(h, SECTOR_BYTES));
@@ -590,8 +597,45 @@ static int put_boundary(int fd, enum fixture test, uint32_t *crc)
     {
         data[BLOCK_BYTES] ^= 1;
     }
-    return put_block(fd, BOUNDARY_BLOCK, data) ||
-           put_block(fd, BOUNDARY_BLOCK + 1, data + BLOCK_BYTES);
+    unsigned start = (test == FULL || test == RETRY) ? SAVED_BOUNDARY : BOUNDARY_BLOCK;
+    return put_block(fd, start, data) ||
+           put_block(fd, start + 1, data + BLOCK_BYTES);
+}
+
+/**
+ * save_records() - Build A5 and B6 with an optional filler
+ *
+ * @block:         First directory block with root and Welcome.txt
+ * @slot:          Zero for A5 or one for B6
+ * @boundary_crc:  Checksum of the saved 4,097-byte document
+ * @full:          Leave only block 19 free when true
+ *
+ * The new sparse image reads as zeros throughout the filler extent.
+ * Both slots own that extent, so a checkpoint cannot free more space.
+ */
+static void save_records(uint8_t *block, unsigned slot, uint32_t boundary_crc,
+                         bool full)
+{
+    create_file_record(block + 2 * RECORD_BYTES, "Version.txt",
+                       WELCOME_BLOCK + 2, 1, crc32((const uint8_t *)"B", 1));
+    create_file_record(block + 3 * RECORD_BYTES, "Boundary.txt",
+                       SAVED_BOUNDARY, BOUNDARY_BYTES, boundary_crc);
+    if (slot)
+    {
+        create_file_record(block + 4 * RECORD_BYTES, "Empty.txt", 0, 0, 0);
+    }
+    if (!full)
+    {
+        return;
+    }
+    static const uint8_t zero[BLOCK_BYTES];
+    uint32_t crc = UINT32_MAX;
+    for (unsigned i = 0; i < FILLER_BLOCKS; ++i)
+    {
+        crc = crc32_update(crc, zero, sizeof zero);
+    }
+    create_file_record(block + 5 * RECORD_BYTES, "Filler.bin",
+                       FILLER_START, FILLER_BLOCKS * BLOCK_BYTES, ~crc);
 }
 
 /**
@@ -615,7 +659,11 @@ static int put_generation(int fd, unsigned slot, enum fixture test,
     for (unsigned i = 0; i < DIRECTORY_BLOCKS; i++)
     {
         create_directory_block(block, i, prepared);
-        if (i == 0 && boundary_crc)
+        if (i == 0 && (test == FULL || test == RETRY))
+        {
+            save_records(block, slot, *boundary_crc, test == FULL);
+        }
+        else if (i == 0 && boundary_crc)
         {
             create_file_record(block + 2 * RECORD_BYTES, "Empty.txt", 0, 0, 0);
             create_file_record(block + 3 * RECORD_BYTES, "Boundary.txt",
@@ -646,7 +694,16 @@ static int put_generation(int fd, unsigned slot, enum fixture test,
     {
         bitmap_set(block, WELCOME_BLOCK + 1 + slot);
     }
-    if (boundary_crc)
+    if (test == FULL || test == RETRY)
+    {
+        unsigned end = test == FULL ? BLOCK_COUNT - GENERATION_BLOCKS
+                                    : FILLER_START;
+        for (unsigned i = WELCOME_BLOCK + 2; i < end; ++i)
+        {
+            bitmap_set(block, i);
+        }
+    }
+    else if (boundary_crc)
     {
         bitmap_set(block, BOUNDARY_BLOCK);
         bitmap_set(block, BOUNDARY_BLOCK + 1);
@@ -717,11 +774,12 @@ static int fixture(const char *kind, const char *path)
         }
     }
     uint32_t crc;
-    uint32_t *boundary_crc = test == BOUNDARY || test == BAD_BOUNDARY
-                             ? &crc : NULL;
+    bool saved = test == FULL || test == RETRY;
+    bool boundary = test == BOUNDARY || test == BAD_BOUNDARY || saved;
+    uint32_t *boundary_crc = boundary ? &crc : NULL;
     int failed = ftruncate(fd, VOLUME_BYTES) ||
                  put_block(fd, WELCOME_BLOCK, data) ||
-                 ((test == ALLOCATION || test == WRITABLE) &&
+                 ((test == ALLOCATION || test == WRITABLE || saved) &&
                   put_versions(fd)) ||
                  (boundary_crc && put_boundary(fd, test, boundary_crc)) ||
                  put_generation(fd, 0, test, boundary_crc) ||

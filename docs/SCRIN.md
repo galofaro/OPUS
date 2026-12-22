@@ -390,8 +390,9 @@ secure erasure nor a historical backup is implied.
 An uncertain result is distinct from a confirmed failure. A replacement
 may already be current even though the application never saw confirmation.
 Do not retry blindly. Recovery depends on the device honoring flushes and
-preserving previously durable data. F6d will exercise failure cases.
-Physical power-loss tolerance remains unverified.
+preserving previously durable data. The [F6d QEMU results](../BUILD.md#interrupt-a-scrin-save-in-qemu-f6d)
+record the tested boundaries and remount outcomes. Physical power-loss
+tolerance remains unverified.
 
 ## 13. Offline tools
 

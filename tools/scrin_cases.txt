@@ -22,3 +22,5 @@ boundary 0 Boundary.txt 4097 BYTES
 bad-boundary 1 Boundary.txt: CONTENT CRC ERROR
 allocation 0 Version.txt 1 BYTES
 writable 0 B 4 READ ONLY
+full 0 B 6 READ ONLY
+retry 0 B 6 READ ONLY

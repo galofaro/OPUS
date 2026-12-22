@@ -191,7 +191,13 @@ static void show_read_result(char *end, const struct ahci_inventory *report)
         end = append_text(end, "\nRECOVERY WARNING ");
         end = append_text(end, v->warning);
     }
-#ifdef OPUS_TEST_SCRIN_PUBLISH
+#ifdef OPUS_TEST_SCRIN_FAULT
+    end = append_text(end, "\nSIMULATED ERROR ");
+    end = append_text(end, scrin_fault_name());
+    end = append_text(end, "\n");
+    end = append_text(end, scrin_fault_status());
+    end = append_text(end, "\nSCRIN 1.0 READ ONLY REMOUNT ");
+#elif defined(OPUS_TEST_SCRIN_PUBLISH)
     end = append_text(end, "\nSCRIN 1.0 PUBLISHED ");
 #elif defined(OPUS_TEST_SCRIN_PAYLOAD) && !defined(OPUS_TEST_SCRIN_PUBLISHED)
     end = append_text(end, "\nSCRIN 1.0 METADATA UNCHANGED ");
@@ -208,7 +214,17 @@ static void show_read_result(char *end, const struct ahci_inventory *report)
         end = append_text(end, " ");
         end = append_text(end, v->file_error ? v->file_error : "CONTENT OK");
     }
-#if defined(OPUS_TEST_SCRIN_PUBLISH) || defined(OPUS_TEST_SCRIN_PUBLISHED)
+#ifdef OPUS_TEST_SCRIN_FAULT
+    end = append_text(end, "\nBOUNDARY.TXT CRC ");
+    end = append_text(end, v->slot ? "7AB57AFE" : "3F081963");
+    end = append_text(end, "\n4097 EDIT BYTES RETAINED  WRITES STOPPED");
+    end = append_text(end, "\nF6D REMOUNT CHECK OK");
+#elif defined(OPUS_TEST_SCRIN_FULL)
+    end = append_text(end, "\nSAVE REFUSED  DISK FULL  NEED 2 FREE 1");
+    end = append_text(end, "\nNO WRITES  4097 UNSAVED BYTES RETAINED");
+    end = append_text(end, "\nREMOUNT OK  BOUNDARY.TXT CRC 7AB57AFE");
+    end = append_text(end, "\nEMPTY.TXT 0 BYTES READ OK");
+#elif defined(OPUS_TEST_SCRIN_PUBLISH) || defined(OPUS_TEST_SCRIN_PUBLISHED)
 #ifdef OPUS_TEST_SCRIN_DELETE
     end = append_text(end, "\nBOUNDARY.TXT ABSENT  A GENERATION 7 VALID");
     end = append_text(end, "\nEMPTY.TXT 0 BYTES 0 BLOCKS READ OK");

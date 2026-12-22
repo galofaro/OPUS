@@ -574,6 +574,114 @@ static const char *check_payload(struct disk_reader *disk, int blank)
     return blank || ~crc == expected ? 0 : "PAYLOAD CRC ERROR";
 }
 
+#ifdef OPUS_TEST_SCRIN_UPDATE
+/* The editor owns these bytes across a failed transaction and remount. */
+static uint8_t pending_edit[SCRIN_BLOCK_BYTES + 1];
+
+/**
+ * prepare_edit() - Supply the A7 replacement before allocation begins
+ */
+static void prepare_edit(void)
+{
+    for (unsigned i = 0; i < SCRIN_BLOCK_BYTES; ++i)
+    {
+        pending_edit[i] = 'a' + i % 26;
+    }
+    pending_edit[SCRIN_BLOCK_BYTES] = '?';
+}
+#endif
+
+#ifdef OPUS_TEST_SCRIN_FULL
+/**
+ * refuse_write() - Catch any attempt to write or flush the full fixture
+ *
+ * @context:  Live diagnostic disk
+ * @block:    Unused requested block
+ * @data:     Unused source buffer
+ * @flush:    Unused flush request
+ *
+ * Return: An unconditional test failure without issuing an ATA command.
+ */
+static const char *refuse_write(void *context, unsigned block,
+                                const uint8_t *data, int flush)
+{
+    (void)context;
+    (void)block;
+    (void)data;
+    (void)flush;
+    return "UNEXPECTED WRITE ON FULL DISK";
+}
+
+/**
+ * check_full() - Attempt the B6 replacement with one free block
+ *
+ * @disk:   Validated device, retained through a fresh mount
+ * @space:  Both validated allocation maps
+ *
+ * Return: Zero only after the failed save, remount and content checks.
+ */
+static const char *check_full(struct disk_reader *disk, struct scrin_space *space)
+{
+    struct scrin_volume *v = &disk->report->volume;
+    if (v->slot != 1 || v->generation != 6 ||
+        scrin_lookup(v, 0, "Filler.bin") != 5 ||
+        scrin_lookup(v, 0, "Empty.txt") != 4)
+    {
+        return "EXPECTED FULL B6 FIXTURE";
+    }
+    for (unsigned i = 0; i < sizeof space->used[0]; ++i)
+    {
+        /* Only bit 3 of byte 2 (block 19) may be clear. */
+        unsigned expected = i == 2 ? 0xf7 : 0xff;
+        if (space->used[0][i] != expected || space->used[1][i] != expected)
+        {
+            return "EXPECTED ONE FREE BLOCK";
+        }
+    }
+    const char *error = check_payload(disk, 0);
+    if (error)
+    {
+        return error;
+    }
+    prepare_edit();
+    error = scrin_publish(v, space, read_scrin, refuse_write, disk, pending_edit);
+    if (error != scrin_disk_full)
+    {
+        return error ? error : "FULL SAVE FALSE SUCCESS";
+    }
+
+    error = scrin_mount_space(v, read_scrin, disk, SCRIN_BLOCKS, space);
+    if (error)
+    {
+        return error;
+    }
+    uint8_t saved[sizeof pending_edit];
+    uint8_t guard = 0xa5;
+    if (v->warning || v->generation != 6 || v->slot != 1 ||
+        scrin_lookup(v, 0, "Boundary.txt") != 3 ||
+        v->entries[3].length != sizeof saved ||
+        scrin_lookup(v, 0, "Empty.txt") != 4 || v->entries[4].length ||
+        scrin_read_file(v, 4, read_scrin, disk, &guard, 0) || guard != 0xa5)
+    {
+        return "FULL REMOUNT FAILED";
+    }
+    error = scrin_read_file(v, 3, read_scrin, disk, saved, sizeof saved);
+    if (error)
+    {
+        return error;
+    }
+    for (unsigned i = 0; i < sizeof saved; ++i)
+    {
+        unsigned edit = i == SCRIN_BLOCK_BYTES ? '?' : 'a' + i % 26;
+        if (saved[i] != payload_byte(i) || pending_edit[i] != edit)
+        {
+            return "SAVED OR UNSAVED BYTES LOST";
+        }
+    }
+    return 0;
+}
+#endif
+
 #ifdef OPUS_TEST_SCRIN_PUBLISH
 /**
  * write_fixture() - Issue one header sector or one allowed block
@@ -614,7 +722,8 @@ static const char *write_fixture(void *context, unsigned block,
 }
 #endif
 
-#if defined(OPUS_TEST_SCRIN_PUBLISH) || defined(OPUS_TEST_SCRIN_PUBLISHED)
+#if (defined(OPUS_TEST_SCRIN_PUBLISH) || defined(OPUS_TEST_SCRIN_PUBLISHED)) && \
+    !defined(OPUS_TEST_SCRIN_FAULT)
 /**
  * check_publication() - Inspect the physical successor index and contents
  *
@@ -838,7 +947,18 @@ static const char *check_fixture(uintptr_t base, struct ahci_inventory *report,
             }
         }
     }
-#ifdef OPUS_TEST_SCRIN_PUBLISH
+#ifdef OPUS_TEST_SCRIN_FULL
+    return check_full(&disk, &space);
+#elif defined(OPUS_TEST_SCRIN_FAULT)
+    error = check_payload(&disk, 0);
+    if (error)
+    {
+        return error;
+    }
+    prepare_edit();
+    return scrin_check_fault(v, &space, read_scrin, write_fixture, &disk,
+                             pending_edit);
+#elif defined(OPUS_TEST_SCRIN_PUBLISH)
 #if defined(OPUS_TEST_SCRIN_EMPTY) || defined(OPUS_TEST_SCRIN_UPDATE) || \
     defined(OPUS_TEST_SCRIN_DELETE)
     error = check_payload(&disk, 0);
@@ -847,7 +967,13 @@ static const char *check_fixture(uintptr_t base, struct ahci_inventory *report,
 #endif
     if (!error)
     {
-        error = scrin_publish(v, &space, read_scrin, write_fixture, &disk);
+        const uint8_t *replacement = 0;
+#ifdef OPUS_TEST_SCRIN_UPDATE
+        prepare_edit();
+        replacement = pending_edit;
+#endif
+        error = scrin_publish(v, &space, read_scrin, write_fixture, &disk,
+                              replacement);
     }
     if (error)
     {

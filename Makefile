@@ -30,7 +30,11 @@ $(error AHCI register discovery cannot include storage I/O)
 endif
 CFLAGS += -DOPUS_TEST_AHCI_REGS
 endif
+override SCRIN_FAULTS := 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
 ifneq ($(strip $(SCRIN_PAYLOAD)),)
+ifneq ($(words $(SCRIN_PAYLOAD)),1)
+$(error Select exactly one SCRIN payload mode)
+endif
 ifneq ($(OPUS_TEST_SCRIN_GUARD),1)
 $(error SCRIN payload requires the dedicated target checks)
 endif
@@ -43,11 +47,33 @@ else ifeq ($(SCRIN_PAYLOAD),verify)
 ifneq ($(BUILD),build/f6c-payload-verify)
 $(error Use the isolated payload verification target)
 endif
-else ifneq ($(filter publish empty update delete,$(SCRIN_PAYLOAD)),)
+else ifneq ($(filter publish empty update delete full fault,$(SCRIN_PAYLOAD)),)
+ifeq ($(SCRIN_PAYLOAD),full)
+ifneq ($(BUILD),build/f6d-full)
+$(error Use the isolated full-disk test)
+endif
+CFLAGS += -DOPUS_TEST_SCRIN_FULL -DOPUS_TEST_SCRIN_UPDATE
+else ifeq ($(SCRIN_PAYLOAD),fault)
+ifneq ($(words $(SCRIN_FAULT)),1)
+$(error Select a single SCRIN_FAULT from 1 to 15)
+endif
+ifeq ($(filter $(SCRIN_FAULTS),$(SCRIN_FAULT)),)
+$(error Unknown SCRIN_FAULT)
+endif
+ifneq ($(BUILD),build/f6d-fault-$(SCRIN_FAULT))
+$(error Use the isolated fault test)
+endif
+CFLAGS += -DOPUS_TEST_SCRIN_PUBLISH -DOPUS_TEST_SCRIN_UPDATE \
+          -DOPUS_TEST_SCRIN_FAULT=$(SCRIN_FAULT)
+OBJECTS += $(BUILD)/scrin_fault.o
+$(BUILD)/scrin_fault.o: kernel/scrin_fault.c kernel/scrin.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+else
 ifneq ($(BUILD),build/f6c-$(SCRIN_PAYLOAD))
 $(error Use the isolated publication target)
 endif
 CFLAGS += -DOPUS_TEST_SCRIN_PUBLISH
+endif
 OBJECTS += $(BUILD)/scrin_successor.o
 $(BUILD)/scrin_successor.o: kernel/scrin_successor.c kernel/scrin.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
@@ -375,6 +401,32 @@ scrin-guard-kernel:
 run-64m-scrin-guard:
 	$(MAKE) -B BUILD="$(SCRIN_GUARD_BUILD)" $(SCRIN_GUARD_FLAGS) run-64m
 
+override SCRIN_RETRY_FILE := build/storage/f6d/retry.img
+.PHONY: run-64m-scrin-fault check-scrin-retry
+run-64m-scrin-fault:
+	$(MAKE) -B BUILD=build/f6d-fault-$(SCRIN_FAULT) $(SCRIN_GUARD_FLAGS) \
+	    SCRIN_PAYLOAD=fault run-64m
+	$(MAKE) check-scrin-retry
+
+check-scrin-retry:
+	@test -f "$(SCRIN_RETRY_FILE)" && test ! -L "$(SCRIN_RETRY_FILE)"
+	printf '%s  %s\n' \
+	    fae7dc25ad4d47d5955d931bc205cd7cccc26a3c034ef9f6f251811b29de8aa4 \
+	    "$(SCRIN_RETRY_FILE)" | shasum -a 256 -c -
+
+override SCRIN_FULL_FILE := build/storage/f6d/full.img
+.PHONY: run-64m-scrin-full check-scrin-full
+run-64m-scrin-full:
+	$(MAKE) -B BUILD=build/f6d-full $(SCRIN_GUARD_FLAGS) \
+	    SCRIN_PAYLOAD=full run-64m
+	$(MAKE) check-scrin-full
+
+check-scrin-full:
+	@test -f "$(SCRIN_FULL_FILE)" && test ! -L "$(SCRIN_FULL_FILE)"
+	printf '%s  %s\n' \
+	    5e888649186214043777ce2d14aa1a90e4799d7db7f0d2524bd470540351f210 \
+	    "$(SCRIN_FULL_FILE)" | shasum -a 256 -c -
+
 override SCRIN_RW_FILE := build/storage/f6c/writable.img
 .PHONY: run-64m-scrin-payload run-64m-scrin-payload-verify check-scrin-payload
 run-64m-scrin-payload:
@@ -462,7 +514,15 @@ check-scrin-payload: check-scrin-file
 	    48b3f6a0150ed25310ed5f4fa7ebfc87c056eb1792bba89893b13a93e418d314 \
 	    "$(SCRIN_RW_FILE)" | shasum -a 256 -c -
 
-ifeq ($(OPUS_TEST_SCRIN_GUARD),1)
+ifeq ($(SCRIN_PAYLOAD),fault)
+run-64m: | check-scrin-retry
+override QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,snapshot=on,file=$(SCRIN_RETRY_FILE)" \
+               -device ide-hd,drive=scrin,bus=ide.1,serial=OPUS-SCRIN-RW
+else ifeq ($(SCRIN_PAYLOAD),full)
+run-64m: | check-scrin-full
+override QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,snapshot=on,file=$(SCRIN_FULL_FILE)" \
+               -device ide-hd,drive=scrin,bus=ide.1,serial=OPUS-SCRIN-RW
+else ifeq ($(OPUS_TEST_SCRIN_GUARD),1)
 ifneq ($(filter published empty,$(SCRIN_PAYLOAD)),)
 run-64m: | check-scrin-published
 else ifneq ($(filter publish verify,$(SCRIN_PAYLOAD)),)

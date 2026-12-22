@@ -760,6 +760,108 @@ A7 image on OPUS-SCRIN-RW at Q35 port 1. It zeros the header at LBA
 publishes B8 at LBA 131064. Each phase ends with a flush and readback.
 Exit with `quit` for the host comparison. Preserve the image on error.
 
+## Refuse a SCRIN save with one free block (F6d)
+
+Keep the F6c B8 image intact. Prepare a separate A5/B6 fixture once.
+The builder refuses an existing destination.
+
+```zsh
+make scrin-tools
+mkdir -p build/storage/f6d
+./build/scrin --fixture full build/storage/f6d/full.img
+```
+
+Repeat the host check and the isolated Q35 boot with these commands.
+
+```zsh
+./build/scrin-check build/storage/f6d/full.img
+make run-64m-scrin-full
+```
+
+The launcher checks the fixture hash before boot and after monitor
+`quit`. Both drives use snapshots. The data serial is OPUS-SCRIN-RW
+for the replacement preflight. This build contains no ATA writer.
+
+Filler.bin claims blocks 23–16365 in both maps. Block 19 is the only
+free block. Allow time for verification of the 66,940,928-byte filler.
+The 4,097-byte edit needs two blocks. A checkpoint cannot release
+another block. Expect these lines.
+
+```text
+SAVE REFUSED  DISK FULL  NEED 2 FREE 1
+NO WRITES  4097 UNSAVED BYTES RETAINED
+REMOUNT OK  BOUNDARY.TXT CRC 7AB57AFE
+EMPTY.TXT 0 BYTES READ OK
+```
+
+The diagnostic calls the same publication routine as the A7 update.
+Any call to the write callback fails the test. It remounts B6 and
+checks the saved uppercase pattern and the pending lowercase edit
+byte for byte. Only the saved document persists across a reboot.
+
+## Interrupt a SCRIN save in QEMU (F6d)
+
+Prepare the separate retry fixture once. The builder refuses an existing
+destination. Its SHA-256 matches the original B6 image from F6c.
+
+```zsh
+make scrin-tools
+mkdir -p build/storage/f6d
+./build/scrin --fixture retry build/storage/f6d/retry.img
+make check-scrin-retry
+```
+
+Select a case from the table. Each build enables one fault in the A7
+replacement path. QEMU uses a 64 MiB Q35 guest and snapshots of the
+boot disk and OPUS-SCRIN-RW at port 1. The launcher checks the source
+hash before boot and after monitor `quit`.
+
+```zsh
+make run-64m-scrin-fault SCRIN_FAULT=1
+```
+
+The fault wrapper passes preceding requests through the guarded AHCI
+driver. A write error drops the selected block. A flush error delivers
+the associated write and suppresses the flush. A read error rejects the
+selected verification read. Case 12 delivers the first 100 header bytes
+with the remaining sector bytes zero. This simulates a torn header.
+
+The following results were observed on individual disposable raw copies.
+Writes count 512-byte sectors. Flushes count commands actually issued.
+The guest and host separately remounted each copy. The normal launcher
+discards the guest's changes when QEMU exits.
+
+| Case | Injected error | Writes | Flushes | Remount |
+| ---: | --- | ---: | ---: | --- |
+| 1 | Second data block (24) | 8 | 0 | B6 |
+| 2 | Data flush | 16 | 0 | B6 |
+| 3 | Data readback (23) | 16 | 1 | B6 |
+| 4 | Retire A5 header | 16 | 1 | B6 |
+| 5 | Retirement flush | 17 | 1 | B6 recovery |
+| 6 | Retirement readback | 17 | 2 | B6 recovery |
+| 7 | Bitmap write (1) | 17 | 2 | B6 recovery |
+| 8 | Directory write (3) after the first table block | 33 | 2 | B6 recovery |
+| 9 | Metadata flush | 153 | 2 | B6 recovery |
+| 10 | Directory readback (2) | 153 | 3 | B6 recovery |
+| 11 | Final A7 header write | 153 | 3 | B6 recovery |
+| 12 | Torn A7 header | 154 | 3 | B6 recovery |
+| 13 | Final header flush | 154 | 3 | A7 |
+| 14 | Final header readback | 154 | 4 | A7 |
+| 15 | Bitmap read during final validation | 154 | 4 | A7 |
+
+Cases 1–10 must report `SAVE FAILED`. Cases 11–15 must report
+`SAVE STATUS UNCERTAIN`, even if the subsequent read-only mount finds
+the complete A7 replacement. Recovery means that only B6 validated.
+Preflight still requires two valid generations before any write.
+
+Expect `F6D REMOUNT CHECK OK` only after the exact error, no retry,
+the expected generation, a complete file read and verification of all
+4,097 pending bytes. B6 retains the uppercase contents (CRC 7AB57AFE).
+A7 contains the lowercase replacement (CRC 3F081963). The host compared
+the complete images against the expected changes to B6, including the
+unchanged original contents and B metadata. Readable data after a
+suppressed flush provides no guarantee of durability across power loss.
+
 ## Refresh an existing T440p test USB
 
 Use the dedicated USB already prepared with stock Limine 12.11.2 and its

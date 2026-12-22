@@ -82,6 +82,13 @@ removed Boundary.txt from B and kept Empty.txt readable. A7 retains the
 updated file for recovery. These tests use a dedicated QEMU fixture.
 Physical disk I/O tests remain pending.
 
+The [F6d full-disk test](BUILD.md#refuse-a-scrin-save-with-one-free-block-f6d)
+refused a two-block replacement with one block free. The guest remounted
+the saved file and verified the pending edit in memory. In [15 simulated
+I/O failures](BUILD.md#interrupt-a-scrin-save-in-qemu-f6d), the guest
+stopped writing, distinguished an uncertain final save and verified the
+surviving file after remount. Physical power-loss behaviour remains untested.
+
 ## Development
 
 OPUS is a personal research and engineering project, developed one testable

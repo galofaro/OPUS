@@ -183,10 +183,13 @@ static const char *edit_record(struct preview *p)
         put(r + 0xc4, ~scrin_crc_update(UINT32_MAX, r, RECORD), 4);
         return 0;
     }
-    for (unsigned i = 0; i < BLOCK; ++i)
+    if (!SCRIN_REPLACE)
     {
-        p->payload[i] = (SCRIN_REPLACE ? 'a' : 'A') + i % 26;
-        p->payload[BLOCK + i] = i ? 0 : (SCRIN_REPLACE ? '?' : '!');
+        for (unsigned i = 0; i < BLOCK; ++i)
+        {
+            p->payload[i] = 'A' + i % 26;
+            p->payload[BLOCK + i] = i ? 0 : '!';
+        }
     }
     r[3] = 1;
     put(r + 8, LENGTH, 8);
@@ -320,6 +323,9 @@ static const char *verify_preview(struct preview *p, struct scrin_volume *v)
     return 0;
 }
 
+const char scrin_disk_full[] = "DISK FULL";
+const char scrin_uncertain[] = "SAVE STATUS UNCERTAIN";
+
 /**
  * prepare_successor() - Validate the source and test the sealed view
  *
@@ -344,8 +350,16 @@ static const char *prepare_successor(struct preview *p, struct scrin_volume *v,
         v->generation != SCRIN_NEXT_GENERATION - 1 ||
         space->generation != v->generation ||
         (existing ? id != BOUNDARY_ID : id >= 0) ||
-        (existing && v->entries[BOUNDARY_ID].length != LENGTH) ||
-        scrin_plan_file(space, bytes, &plan) != SCRIN_FITS ||
+        (existing && v->entries[BOUNDARY_ID].length != LENGTH))
+    {
+        return "UNEXPECTED SUCCESSOR SOURCE";
+    }
+    enum scrin_result result = scrin_plan_file(space, bytes, &plan);
+    if (result == SCRIN_FULL && !plan.count)
+    {
+        return scrin_disk_full;
+    }
+    if (result != SCRIN_FITS ||
         (SCRIN_METADATA_ONLY ? plan.count != 0 :
          plan.count != 1 || plan.runs[0].start != SCRIN_BOUNDARY_START ||
          plan.runs[0].count != 2))
@@ -359,7 +373,7 @@ static const char *prepare_successor(struct preview *p, struct scrin_volume *v,
     return error ? error : verify_preview(p, v);
 }
 
-#ifdef OPUS_TEST_SCRIN_PUBLISH
+#if defined(OPUS_TEST_SCRIN_PUBLISH) || defined(OPUS_TEST_SCRIN_FULL)
 /**
  * confirm_block() - Compare a flushed block with its intended bytes
  *
@@ -391,20 +405,34 @@ static const char *confirm_block(struct preview *p, unsigned index,
 /**
  * scrin_publish() - Publish the verified successor under exclusive access
  *
- * @v:        Current index, usable again only on success
- * @space:    Both allocation maps, refreshed on success
- * @read:     Physical block reader
- * @write:    Restricted fixture writer with an optional flush
- * @context:  Live device with the staged payload already checked
+ * @v:            Current index, usable again only on success
+ * @space:        Both allocation maps, refreshed on success
+ * @read:         Physical block reader
+ * @write:        Restricted fixture writer with an optional flush
+ * @context:      Live device with the staged payload already checked
+ * @replacement:  Caller-owned 4,097-byte edit for A7, otherwise null
  *
- * Keep the current slot intact. Stop at the first error and never retry a final header.
+ * Keep the current slot intact. Stop at the first error. Never retry
+ * a final header automatically.
  *
  * Return: Zero after remount, a precommit error or uncertain status.
  */
 const char *scrin_publish(struct scrin_volume *v, struct scrin_space *space,
-                          scrin_reader read, scrin_writer write, void *context)
+                          scrin_reader read, scrin_writer write, void *context,
+                          const uint8_t *replacement)
 {
     struct preview p;
+    if (SCRIN_REPLACE)
+    {
+        if (!replacement)
+        {
+            return "MISSING REPLACEMENT";
+        }
+        for (unsigned i = 0; i < sizeof p.payload; ++i)
+        {
+            p.payload[i] = i < LENGTH ? replacement[i] : 0;
+        }
+    }
     const char *error = prepare_successor(&p, v, space, read, context);
     if (error)
     {
@@ -462,7 +490,7 @@ const char *scrin_publish(struct scrin_volume *v, struct scrin_space *space,
         confirm_block(&p, header, p.header) ||
         scrin_mount_space(v, read, context, SCRIN_BLOCKS, space))
     {
-        return "SAVE STATUS UNCERTAIN";
+        return scrin_uncertain;
     }
     return 0;
 }

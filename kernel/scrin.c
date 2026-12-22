@@ -494,7 +494,14 @@ const char *scrin_mount_space(struct scrin_volume *v, scrin_reader read,
         newest = older;
     }
 #ifdef OPUS_TEST_SCRIN_GUARD
-    if (slots[0].error || slots[1].error)
+    /* Only a read-only remount may recover without a bitmap pair.
+     * Preflight and publication always request both maps. */
+#ifdef OPUS_TEST_SCRIN_FAULT
+    int require_pair = space != NULL;
+#else
+    int require_pair = 1;
+#endif
+    if (require_pair && (slots[0].error || slots[1].error))
     {
         return "TWO VALID GENERATIONS REQUIRED";
     }

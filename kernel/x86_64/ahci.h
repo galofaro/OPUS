@@ -2,6 +2,20 @@
 #define OPUS_AHCI_H
 
 #include "pci.h"
+#ifdef OPUS_TEST_SCRIN_FAULT
+#if !defined(OPUS_TEST_SCRIN_PUBLISH) || !defined(OPUS_TEST_SCRIN_UPDATE) || \
+    defined(OPUS_TEST_SCRIN_DELETE) || defined(OPUS_TEST_SCRIN_EMPTY)
+#error "Fault injection requires the isolated guarded A7 update"
+#endif
+#endif
+#ifdef OPUS_TEST_SCRIN_FULL
+#if !defined(OPUS_TEST_SCRIN_UPDATE) || !defined(OPUS_TEST_SCRIN_PAYLOAD) || \
+    defined(OPUS_TEST_SCRIN_STORE) || defined(OPUS_TEST_SCRIN_PUBLISH) || \
+    defined(OPUS_TEST_SCRIN_PUBLISHED) || defined(OPUS_TEST_SCRIN_DELETE) || \
+    defined(OPUS_TEST_SCRIN_EMPTY)
+#error "Full-disk test requires an isolated read-only replacement attempt"
+#endif
+#endif
 #if defined(OPUS_TEST_SCRIN_DELETE) && \
     ((!defined(OPUS_TEST_SCRIN_PUBLISH) && !defined(OPUS_TEST_SCRIN_PUBLISHED)) || \
      defined(OPUS_TEST_SCRIN_EMPTY) || defined(OPUS_TEST_SCRIN_UPDATE))
