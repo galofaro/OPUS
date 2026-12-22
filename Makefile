@@ -22,10 +22,17 @@ $(BUILD)/editor.o $(BUILD)/editor_screen.o: $(BUILD)/%.o: kernel/%.c \
 $(BUILD)/shell.o: kernel/editor.h kernel/scrin_document.h
 $(BUILD)/keyboard.o: kernel/x86_64/timer.h
 
-override VIGIL_IMAGE := build/storage/f7/vigil.img
 ifeq ($(VIGIL_DISK),1)
+ifeq ($(STANDARD_QEMU),1)
+ifneq ($(notdir $(BUILD)),qemu)
+$(error Keep the QEMU kernel in its own qemu output directory)
+endif
+override VIGIL_IMAGE := build/storage/f8a/scrin.img
+else
+override VIGIL_IMAGE := build/storage/f7/vigil.img
 ifneq ($(BUILD),build/f7)
 $(error Use the isolated build/f7 directory for VIGIL storage)
+endif
 endif
 ifneq ($(OPUS_TEST_SCRIN_GUARD)$(SCRIN_PAYLOAD),1)
 $(error VIGIL needs independent guarded storage)
@@ -361,7 +368,7 @@ scrin-kernel:
 # The IDE device requires a writable backend. Isolate both disks in snapshots.
 run-64m-scrin:
 	$(MAKE) BUILD="$(BUILD)/f6b" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 \
-	    OPUS_TEST_SCRIN=1 F5C= run-64m
+	    OPUS_TEST_SCRIN=1 F5C= boot-64m
 
 # Plan against two different generations without enabling ATA writes.
 SCRIN_PLAN_BUILD = $(BUILD)/f6c-plan
@@ -374,7 +381,7 @@ scrin-plan-kernel:
 
 run-64m-scrin-plan:
 	$(MAKE) -B BUILD="$(SCRIN_PLAN_BUILD)" $(SCRIN_PLAN_FLAGS) \
-	    SCRIN_IMAGE="$(BUILD)/storage/f6c/allocation.img" run-64m
+	    SCRIN_IMAGE="$(BUILD)/storage/f6c/allocation.img" boot-64m
 
 # Stage a successor in RAM over the same read-only allocation fixture.
 SCRIN_NEXT_BUILD = $(BUILD)/f6c-successor
@@ -386,7 +393,7 @@ scrin-successor-kernel:
 
 run-64m-scrin-successor:
 	$(MAKE) -B BUILD="$(SCRIN_NEXT_BUILD)" $(SCRIN_NEXT_FLAGS) \
-	    SCRIN_IMAGE="$(BUILD)/storage/f6c/allocation.img" run-64m
+	    SCRIN_IMAGE="$(BUILD)/storage/f6c/allocation.img" boot-64m
 
 # Two independent read-only visits. Keep both drives in snapshots.
 SCRIN_REOPEN_BUILD = $(BUILD)/f6c-reopen
@@ -399,7 +406,7 @@ scrin-reopen-kernel:
 
 run-64m-scrin-reopen:
 	$(MAKE) -B BUILD="$(SCRIN_REOPEN_BUILD)" $(SCRIN_REOPEN_FLAGS) \
-	    SCRIN_IMAGE="$(BUILD)/storage/f6c/working.img" run-64m
+	    SCRIN_IMAGE="$(BUILD)/storage/f6c/working.img" boot-64m
 
 # Use a separate image for the empty and two-block file checks.
 SCRIN_BOUNDARY_BUILD = $(BUILD)/f6c-boundary
@@ -411,7 +418,7 @@ scrin-boundary-kernel:
 
 run-64m-scrin-boundary:
 	$(MAKE) -B BUILD="$(SCRIN_BOUNDARY_BUILD)" $(SCRIN_BOUNDARY_FLAGS) \
-	    SCRIN_IMAGE="$(BUILD)/storage/f6c/boundary.img" run-64m
+	    SCRIN_IMAGE="$(BUILD)/storage/f6c/boundary.img" boot-64m
 
 # Preflight and payload diagnostics share the dedicated device identity.
 SCRIN_GUARD_BUILD = $(BUILD)/f6c-guard
@@ -423,13 +430,13 @@ scrin-guard-kernel:
 	    "$(SCRIN_GUARD_BUILD)/opus-64m.img"
 
 run-64m-scrin-guard:
-	$(MAKE) -B BUILD="$(SCRIN_GUARD_BUILD)" $(SCRIN_GUARD_FLAGS) run-64m
+	$(MAKE) -B BUILD="$(SCRIN_GUARD_BUILD)" $(SCRIN_GUARD_FLAGS) boot-64m
 
 override SCRIN_RETRY_FILE := build/storage/f6d/retry.img
 .PHONY: run-64m-scrin-fault check-scrin-retry
 run-64m-scrin-fault:
 	$(MAKE) -B BUILD=build/f6d-fault-$(SCRIN_FAULT) $(SCRIN_GUARD_FLAGS) \
-	    SCRIN_PAYLOAD=fault run-64m
+	    SCRIN_PAYLOAD=fault boot-64m
 	$(MAKE) check-scrin-retry
 
 check-scrin-retry:
@@ -442,7 +449,7 @@ override SCRIN_FULL_FILE := build/storage/f6d/full.img
 .PHONY: run-64m-scrin-full check-scrin-full
 run-64m-scrin-full:
 	$(MAKE) -B BUILD=build/f6d-full $(SCRIN_GUARD_FLAGS) \
-	    SCRIN_PAYLOAD=full run-64m
+	    SCRIN_PAYLOAD=full boot-64m
 	$(MAKE) check-scrin-full
 
 check-scrin-full:
@@ -455,20 +462,20 @@ override SCRIN_RW_FILE := build/storage/f6c/writable.img
 .PHONY: run-64m-scrin-payload run-64m-scrin-payload-verify check-scrin-payload
 run-64m-scrin-payload:
 	$(MAKE) -B BUILD=build/f6c-payload-write $(SCRIN_GUARD_FLAGS) \
-	    SCRIN_PAYLOAD=write run-64m
+	    SCRIN_PAYLOAD=write boot-64m
 	$(MAKE) check-scrin-payload
 
 run-64m-scrin-payload-verify:
 	$(MAKE) -B BUILD=build/f6c-payload-verify $(SCRIN_GUARD_FLAGS) \
-	    SCRIN_PAYLOAD=verify run-64m
+	    SCRIN_PAYLOAD=verify boot-64m
 
 .PHONY: run-64m-scrin-publish run-64m-scrin-published check-scrin-published
 run-64m-scrin-publish:
-	$(MAKE) -B BUILD=build/f6c-publish $(SCRIN_GUARD_FLAGS) SCRIN_PAYLOAD=publish run-64m
+	$(MAKE) -B BUILD=build/f6c-publish $(SCRIN_GUARD_FLAGS) SCRIN_PAYLOAD=publish boot-64m
 	$(MAKE) check-scrin-published
 
 run-64m-scrin-published:
-	$(MAKE) -B BUILD=build/f6c-published $(SCRIN_GUARD_FLAGS) SCRIN_PAYLOAD=published run-64m
+	$(MAKE) -B BUILD=build/f6c-published $(SCRIN_GUARD_FLAGS) SCRIN_PAYLOAD=published boot-64m
 
 check-scrin-published: check-scrin-file
 	printf '%s  %s\n' \
@@ -477,12 +484,12 @@ check-scrin-published: check-scrin-file
 
 .PHONY: run-64m-scrin-empty run-64m-scrin-empty-verify check-scrin-empty
 run-64m-scrin-empty:
-	$(MAKE) -B BUILD=build/f6c-empty $(SCRIN_GUARD_FLAGS) SCRIN_PAYLOAD=empty run-64m
+	$(MAKE) -B BUILD=build/f6c-empty $(SCRIN_GUARD_FLAGS) SCRIN_PAYLOAD=empty boot-64m
 	$(MAKE) check-scrin-empty
 
 run-64m-scrin-empty-verify:
 	$(MAKE) -B BUILD=build/f6c-empty-verify $(SCRIN_GUARD_FLAGS) \
-	    SCRIN_PAYLOAD=empty-verify run-64m
+	    SCRIN_PAYLOAD=empty-verify boot-64m
 
 check-scrin-empty: check-scrin-file
 	printf '%s  %s\n' \
@@ -492,12 +499,12 @@ check-scrin-empty: check-scrin-file
 .PHONY: run-64m-scrin-update run-64m-scrin-update-verify check-scrin-update
 run-64m-scrin-update:
 	$(MAKE) -B BUILD=build/f6c-update $(SCRIN_GUARD_FLAGS) \
-	    SCRIN_PAYLOAD=update run-64m
+	    SCRIN_PAYLOAD=update boot-64m
 	$(MAKE) check-scrin-update
 
 run-64m-scrin-update-verify:
 	$(MAKE) -B BUILD=build/f6c-update-verify $(SCRIN_GUARD_FLAGS) \
-	    SCRIN_PAYLOAD=update-verify run-64m
+	    SCRIN_PAYLOAD=update-verify boot-64m
 
 check-scrin-update: check-scrin-file
 	printf '%s  %s\n' \
@@ -507,12 +514,12 @@ check-scrin-update: check-scrin-file
 .PHONY: run-64m-scrin-delete run-64m-scrin-delete-verify check-scrin-delete
 run-64m-scrin-delete:
 	$(MAKE) -B BUILD=build/f6c-delete $(SCRIN_GUARD_FLAGS) \
-	    SCRIN_PAYLOAD=delete run-64m
+	    SCRIN_PAYLOAD=delete boot-64m
 	$(MAKE) check-scrin-delete
 
 run-64m-scrin-delete-verify:
 	$(MAKE) -B BUILD=build/f6c-delete-verify $(SCRIN_GUARD_FLAGS) \
-	    SCRIN_PAYLOAD=delete-verify run-64m
+	    SCRIN_PAYLOAD=delete-verify boot-64m
 
 check-scrin-delete: check-scrin-file
 	printf '%s  %s\n' \
@@ -539,30 +546,30 @@ check-scrin-payload: check-scrin-file
 	    "$(SCRIN_RW_FILE)" | shasum -a 256 -c -
 
 ifeq ($(VIGIL_DISK),1)
-run-64m: | check-vigil-image
+boot-64m: | check-vigil-image
 override QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,file=$(VIGIL_IMAGE)" \
                -device ide-hd,drive=scrin,bus=ide.1,serial=OPUS-SCRIN-RW
 else ifeq ($(SCRIN_PAYLOAD),fault)
-run-64m: | check-scrin-retry
+boot-64m: | check-scrin-retry
 override QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,snapshot=on,file=$(SCRIN_RETRY_FILE)" \
                -device ide-hd,drive=scrin,bus=ide.1,serial=OPUS-SCRIN-RW
 else ifeq ($(SCRIN_PAYLOAD),full)
-run-64m: | check-scrin-full
+boot-64m: | check-scrin-full
 override QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,snapshot=on,file=$(SCRIN_FULL_FILE)" \
                -device ide-hd,drive=scrin,bus=ide.1,serial=OPUS-SCRIN-RW
 else ifeq ($(OPUS_TEST_SCRIN_GUARD),1)
 ifneq ($(filter published empty,$(SCRIN_PAYLOAD)),)
-run-64m: | check-scrin-published
+boot-64m: | check-scrin-published
 else ifneq ($(filter publish verify,$(SCRIN_PAYLOAD)),)
-run-64m: | check-scrin-payload
+boot-64m: | check-scrin-payload
 else ifneq ($(filter empty-verify update,$(SCRIN_PAYLOAD)),)
-run-64m: | check-scrin-empty
+boot-64m: | check-scrin-empty
 else ifneq ($(filter update-verify delete,$(SCRIN_PAYLOAD)),)
-run-64m: | check-scrin-update
+boot-64m: | check-scrin-update
 else ifeq ($(SCRIN_PAYLOAD),delete-verify)
-run-64m: | check-scrin-delete
+boot-64m: | check-scrin-delete
 else
-run-64m: | check-scrin-target
+boot-64m: | check-scrin-target
 endif
 ifneq ($(filter verify published empty-verify update-verify delete-verify,$(SCRIN_PAYLOAD)),)
 override QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,snapshot=on,file=$(SCRIN_RW_FILE)" \
@@ -596,22 +603,35 @@ check-vigil: $(BUILD)/scrin
 	"$<" --fixture full "$$dir/full.img" >/dev/null; \
 	"$(BUILD)/document-check" "$$dir/writable.img" "$$dir/full.img"
 
+# The ordinary QEMU kernel has guarded document storage. Plain make
+# continues to build the disk-free hardware kernel in $(BUILD).
+QEMU_BUILD_FLAGS = BUILD="$(BUILD)/qemu" $(SCRIN_GUARD_FLAGS) \
+                   VIGIL_DISK=1 STANDARD_QEMU=1
+.PHONY: qemu-kernel run-64m run-64m-no-disk
+qemu-kernel:
+	$(MAKE) $(QEMU_BUILD_FLAGS) "$(BUILD)/qemu/opus-64m.img"
+
+run-64m:
+	$(MAKE) $(QEMU_BUILD_FLAGS) boot-64m
+
+run-64m-no-disk: boot-64m
+
 .PHONY: vigil-kernel run-64m-vigil check-vigil-image
 vigil-kernel:
 	$(MAKE) -B BUILD=build/f7 $(SCRIN_GUARD_FLAGS) VIGIL_DISK=1 build/f7/opus-64m.img
 
 run-64m-vigil:
-	$(MAKE) -B BUILD=build/f7 $(SCRIN_GUARD_FLAGS) VIGIL_DISK=1 run-64m
+	$(MAKE) -B BUILD=build/f7 $(SCRIN_GUARD_FLAGS) VIGIL_DISK=1 boot-64m
 
 check-vigil-image: $(BUILD)/scrin
-	mkdir -p build/storage/f7
+	mkdir -p "$(dir $(VIGIL_IMAGE))"
 	test -e "$(VIGIL_IMAGE)" || "$<" --fixture writable "$(VIGIL_IMAGE)"
 	test -f "$(VIGIL_IMAGE)" && test ! -L "$(VIGIL_IMAGE)" && \
 	    test "$$(wc -c < "$(VIGIL_IMAGE)")" -eq 67108864
 
 .PHONY: run-64m-storage
 run-64m-storage: QEMU_STORAGE = $(STORAGE_DRIVE)
-run-64m-storage: run-64m
+run-64m-storage: boot-64m
 
 .PHONY: run-64m-pci
 run-64m-pci:
@@ -627,7 +647,7 @@ ahci-regs-kernel:
 
 run-64m-ahci-regs:
 	$(MAKE) -B BUILD="$(AHCI_REGS_BUILD)" OPUS_TEST_PCI=1 \
-	    OPUS_TEST_AHCI_REGS=1 QEMU_STORAGE= run-64m
+	    OPUS_TEST_AHCI_REGS=1 QEMU_STORAGE= boot-64m
 
 # Keep the register-only checkpoint intact. Use an empty virtual CD drive
 # on SATA port 5 alongside the snapshot boot disk on port 0.
@@ -640,7 +660,7 @@ ahci-ports-kernel:
 
 run-64m-ahci-ports:
 	$(MAKE) -B BUILD="$(AHCI_PORTS_BUILD)" $(AHCI_PORTS_FLAGS) \
-	    QEMU_STORAGE="-device ide-cd,bus=ide.5" run-64m
+	    QEMU_STORAGE="-device ide-cd,bus=ide.5" boot-64m
 
 .PHONY: run-64m-read
 run-64m-read:
@@ -664,10 +684,10 @@ run-64m-verify:
 .PHONY: run-64m-missing
 run-64m-missing:
 	$(MAKE) BUILD="$(BUILD)/missing" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 \
-	    OPUS_TEST_MISSING=1 F5C= QEMU_STORAGE= run-64m
+	    OPUS_TEST_MISSING=1 F5C= QEMU_STORAGE= boot-64m
 
-.PHONY: run-64m
-run-64m: $(BUILD)/opus-64m.img
+.PHONY: boot-64m
+boot-64m: $(BUILD)/opus-64m.img
 	qemu-system-x86_64 \
 	    -machine q35 \
 	    -accel tcg \
@@ -677,32 +697,32 @@ run-64m: $(BUILD)/opus-64m.img
 	    -drive "if=pflash,format=raw,unit=1,snapshot=on,file=$(QEMU_FIRMWARE_DIR)/edk2-i386-vars.fd" \
 	    -drive "format=raw,snapshot=on,file=$<" \
 		$(QEMU_STORAGE) \
-	    -monitor stdio
+	    $(QEMU_DISPLAY) -monitor stdio
 
 .PHONY: run-64m-unexpected
 run-64m-unexpected:
-	$(MAKE) BUILD="$(BUILD)/unexpected" OPUS_TEST_UNEXPECTED=1 run-64m
+	$(MAKE) BUILD="$(BUILD)/unexpected" OPUS_TEST_UNEXPECTED=1 boot-64m
 
 .PHONY: run-64m-ud2
 run-64m-ud2:
-	$(MAKE) BUILD="$(BUILD)/ud2" OPUS_TEST_UD2=1 run-64m
+	$(MAKE) BUILD="$(BUILD)/ud2" OPUS_TEST_UD2=1 boot-64m
 
 .PHONY: run-64m-df
 run-64m-df:
-	$(MAKE) BUILD="$(BUILD)/df" OPUS_TEST_DF=1 run-64m
+	$(MAKE) BUILD="$(BUILD)/df" OPUS_TEST_DF=1 boot-64m
 
 .PHONY: run-64m-memmap
 run-64m-memmap:
-	$(MAKE) BUILD="$(BUILD)/memmap" OPUS_TEST_MEMMAP=1 OPUS_TEST_UD2=0 run-64m
+	$(MAKE) BUILD="$(BUILD)/memmap" OPUS_TEST_MEMMAP=1 OPUS_TEST_UD2=0 boot-64m
 
 .PHONY: run-64m-pf
 run-64m-pf:
-	$(MAKE) BUILD="$(BUILD)/pf" OPUS_TEST_PF=1 OPUS_TEST_UD2=0 OPUS_TEST_MEMMAP=0 run-64m
+	$(MAKE) BUILD="$(BUILD)/pf" OPUS_TEST_PF=1 OPUS_TEST_UD2=0 OPUS_TEST_MEMMAP=0 boot-64m
 
 .PHONY: run-64m-gp
 run-64m-gp:
-	$(MAKE) BUILD="$(BUILD)/gp" OPUS_TEST_GP=1 OPUS_TEST_PF=0 OPUS_TEST_UD2=0 OPUS_TEST_MEMMAP=0 run-64m
+	$(MAKE) BUILD="$(BUILD)/gp" OPUS_TEST_GP=1 OPUS_TEST_PF=0 OPUS_TEST_UD2=0 OPUS_TEST_MEMMAP=0 boot-64m
 
 .PHONY: run-64m-paging
 run-64m-paging:
-	$(MAKE) BUILD="$(BUILD)/paging" OPUS_TEST_PAGING=1 run-64m
+	$(MAKE) BUILD="$(BUILD)/paging" OPUS_TEST_PAGING=1 boot-64m

@@ -1,4 +1,4 @@
-# Building OPUS Genesis
+# Building OPUS Fundamentum
 
 ## Prepare the macOS host
 
@@ -21,12 +21,14 @@ commit `877c2d4c50e170575f8b8e7fbf7b8fa89b1dc157`.
 
 ## Build and identify the kernel
 
-For a fresh build, keep the same Terminal open through the QEMU check:
+For a fresh build, keep the same Terminal open through the QEMU check.
+The default kernel for hardware has no AHCI disk I/O. The standard QEMU
+kernel has guarded SCRIN storage and a separate output directory.
 
 ```zsh
-genesis_build=$(mktemp -d) && make BUILD="$genesis_build" all
-file "$genesis_build/opus.elf"
-shasum -a 256 "$genesis_build/opus.elf"
+genesis_build=$(mktemp -d) && make BUILD="$genesis_build" all qemu-kernel
+file "$genesis_build/opus.elf" "$genesis_build/qemu/opus.elf"
+shasum -a 256 "$genesis_build/opus.elf" "$genesis_build/qemu/opus.elf"
 ```
 
 Continue once Make succeeds and `file` identifies a statically linked,
@@ -44,7 +46,13 @@ loader, reduces its firmware reservation from 64 MiB to 8 MiB, and verifies
 the patched copy. Both checks should print `OK`. Make packages that copy,
 `opus.elf`, and `limine.conf` into `opus-64m.img`. Running the same command
 after a source change refreshes the image as needed. With the default build
-directory, use `make run-64m`.
+directory, use `make run-64m`. The boot image is `build/qemu/opus-64m.img`
+with a temporary snapshot. A first run creates a separate 64 MiB SCRIN
+data disk at `build/storage/f8a/scrin.img` on port 1, serial OPUS-SCRIN-RW.
+It persists across process exits and changes of the build directory.
+Keep a backup before deleting or cleaning `build/`. The older
+`make run-64m-vigil` target continues to use `build/storage/f7/vigil.img`.
+Use `make run-64m-no-disk` to exercise the disk-free hardware kernel in QEMU.
 
 QEMU boots with q35, TCG, 64 MiB guest RAM, UEFI, and networking disabled.
 Watch for the invocation, three flashes, and the upper-left prompt. In the
@@ -52,13 +60,18 @@ QEMU window, perform these checks:
 
 1. Enter `VERSION` and compare the banner with [kernel/version.h](kernel/version.h).
 2. Type `hElP?`, erase the question mark, and press Enter. Expect
-   `COMMANDS HELP VERSION MEMORY CLEAR REBOOT` on the ordinary Fundamentum
-   build from 0.02.4 onward. Genesis 0.01.3 lists only the first three.
+   `COMMANDS HELP VERSION MEMORY CLEAR REBOOT SHUTDOWN` followed by
+   help for DIR, TYPE and EDIT.
 3. Enter `MEMORY` and record the full line. The core counts the page-rounded
    kernel image and reserved stack. Framebuffer bytes equal pitch times height.
 4. Enter `HELPX`. Expect `UNKNOWN COMMAND` followed by a working prompt.
 
-Enter `quit` in the Terminal's QEMU monitor to exit.
+For the cold-boot check, choose an unused root filename with `DIR`.
+Open it with `EDIT Name.txt`, enter two lines, save with F2 and wait for
+`SAVED`. Press Esc, then enter `SHUTDOWN` and confirm with Y. After QEMU
+exits, start the same target again, reopen the name and compare the text
+and byte count. Exit without saving. The monitor's `quit` command also
+ends the process but skips guest shutdown.
 
 ### Verified QEMU result — December 4, 2026
 
@@ -130,11 +143,11 @@ retained page. A failed check prints `OBJECTFULL CHECK FAILED`.
 After each run, `MEMORY` should show `ALLOCATED: 4 KIB` and `FREE: 7`.
 
 Quit QEMU and run `make run-64m`. Check startup, `VERSION`, `HELP` and
-`MEMORY`. Only `HELP VERSION MEMORY` should appear in the command list.
+`MEMORY`. The memory diagnostics should be absent from the command list.
 Try `MAP 0`, `ALLOC`, `FREE 4096`, `PAGECHECK`, `OBJECTCHECK` and
 `OBJECTFULL`. Each should return `UNKNOWN COMMAND`. Check that `VERSION`
 still works. Record the ordinary ELF hash with
-`shasum -a 256 build/opus.elf`.
+`shasum -a 256 build/qemu/opus.elf`.
 
 On December 10, 2026, both configurations passed at `31d0677`.
 The ordinary core was 84 KiB and the diagnostic core was 88 KiB.
@@ -204,7 +217,7 @@ Find the counter in the ordinary kernel after running `make run-64m`.
 Use a second Terminal in the project directory.
 
 ```zsh
-x86_64-elf-nm build/opus.elf | grep ' timer_tick_count$'
+x86_64-elf-nm build/qemu/opus.elf | grep ' timer_tick_count$'
 ```
 
 At the OPUS prompt, use the QEMU monitor to check `info pic` for
