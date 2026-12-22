@@ -464,7 +464,7 @@ enum fixture
     PREPARED, EMPTY, LOST_A, BAD_B, INVALID, VERSION, UUID_CONFLICT,
     DUPLICATE, CYCLE, DEPTH, OVERLAP, BITMAP, CONTENT, HISTORY, UNKNOWN,
     BAD_FEATURE, BAD_GEOMETRY, BAD_RECORD, BAD_EXTENT, NEWER_A,
-    BOUNDARY, BAD_BOUNDARY, ALLOCATION, WRITABLE, FULL, RETRY
+    BOUNDARY, BAD_BOUNDARY, ALLOCATION, WRITABLE, FULL, RETRY, READ_ONLY_ROOT
 };
 
 static const char *const cases[] =
@@ -472,7 +472,8 @@ static const char *const cases[] =
     "prepared", "empty", "lost-a", "bad-b", "invalid", "version", "uuid",
     "duplicate", "cycle", "depth", "overlap", "bitmap", "content", "history",
     "unknown", "feature", "geometry", "record", "extent", "newer-a",
-    "boundary", "bad-boundary", "allocation", "writable", "full", "retry"
+    "boundary", "bad-boundary", "allocation", "writable", "full", "retry",
+    "read-only-root"
 };
 
 /* Make a structural fault in both tables before sealing their checksums. */
@@ -543,7 +544,8 @@ static void change_header(uint8_t *h, enum fixture test, unsigned slot)
     {
         h[0x40] = 3;
     }
-    if (test == WRITABLE || test == FULL || test == RETRY)
+    if (test == WRITABLE || test == FULL || test == RETRY ||
+        test == READ_ONLY_ROOT)
     {
         memcpy(h + 0x10, scrin_rw_uuid, sizeof scrin_rw_uuid);
     }
@@ -659,6 +661,12 @@ static int put_generation(int fd, unsigned slot, enum fixture test,
     for (unsigned i = 0; i < DIRECTORY_BLOCKS; i++)
     {
         create_directory_block(block, i, prepared);
+        if (i == 0 && test == READ_ONLY_ROOT)
+        {
+            block[1] = 1;
+            write_le32(block + RECORD_CRC_OFFSET, 0);
+            write_le32(block + RECORD_CRC_OFFSET, crc32(block, RECORD_BYTES));
+        }
         if (i == 0 && (test == FULL || test == RETRY))
         {
             save_records(block, slot, *boundary_crc, test == FULL);

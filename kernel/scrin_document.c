@@ -278,6 +278,10 @@ static const char *save_file(struct scrin_volume *v, struct scrin_device *d,
     }
     if (id < 0)
     {
+        if (v->entries[0].read_only)
+        {
+            return "READ ONLY";
+        }
         for (id = 1; id < SCRIN_RECORDS && v->entries[id].type; ++id)
         {
             /* Find the first unused record. */

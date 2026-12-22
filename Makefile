@@ -601,7 +601,8 @@ check-vigil: $(BUILD)/scrin
 	@set -e; dir=$$(mktemp -d "$(BUILD)/vigil-tests.XXXXXX"); \
 	"$<" --fixture writable "$$dir/writable.img" >/dev/null; \
 	"$<" --fixture full "$$dir/full.img" >/dev/null; \
-	"$(BUILD)/document-check" "$$dir/writable.img" "$$dir/full.img"
+	"$<" --fixture read-only-root "$$dir/root.img" >/dev/null; \
+	"$(BUILD)/document-check" "$$dir/writable.img" "$$dir/full.img" "$$dir/root.img"
 
 # The ordinary QEMU kernel has guarded document storage. Plain make
 # continues to build the disk-free hardware kernel in $(BUILD).
