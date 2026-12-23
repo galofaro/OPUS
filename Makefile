@@ -96,8 +96,8 @@ endif
 CFLAGS += -DOPUS_TEST_SCRIN_PUBLISH -DOPUS_TEST_SCRIN_UPDATE \
           -DOPUS_TEST_SCRIN_FAULT=$(SCRIN_FAULT)
 OBJECTS += $(BUILD)/scrin_fault.o
-$(BUILD)/scrin_fault.o: kernel/scrin_fault.c kernel/scrin.h Makefile | $(BUILD)
-	$(CC) $(CFLAGS) -c $< -o "$@"
+$(BUILD)/pci_report.o: CFLAGS += -Itests
+$(BUILD)/pci_report.o: tests/scrin_checks.h tests/scrin_fixtures.h
 else
 ifneq ($(BUILD),build/f6c-$(SCRIN_PAYLOAD))
 $(error Use the isolated publication target)
@@ -105,8 +105,6 @@ endif
 CFLAGS += -DOPUS_TEST_SCRIN_PUBLISH
 endif
 OBJECTS += $(BUILD)/scrin_successor.o
-$(BUILD)/scrin_successor.o: kernel/scrin_successor.c kernel/scrin.h Makefile | $(BUILD)
-	$(CC) $(CFLAGS) -c $< -o "$@"
 else ifneq ($(filter published empty-verify update-verify delete-verify,$(SCRIN_PAYLOAD)),)
 ifneq ($(BUILD),build/f6c-$(SCRIN_PAYLOAD))
 $(error Use the isolated publication verifier)
@@ -123,7 +121,7 @@ else ifneq ($(filter delete delete-verify,$(SCRIN_PAYLOAD)),)
 CFLAGS += -DOPUS_TEST_SCRIN_DELETE
 endif
 CFLAGS += -DOPUS_TEST_SCRIN_PAYLOAD
-OBJECTS += $(BUILD)/scrin_alloc.o
+OBJECTS += $(BUILD)/scrin_alloc.o $(BUILD)/scrin_fixtures.o
 $(BUILD)/scrin_alloc.o: kernel/scrin_alloc.c kernel/scrin.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 endif
@@ -156,6 +154,14 @@ CFLAGS += -DOPUS_TEST_READ
 OBJECTS += $(BUILD)/ahci_io.o
 ifeq ($(OPUS_TEST_SCRIN),1)
 CFLAGS += -DOPUS_TEST_SCRIN
+ifneq ($(VIGIL_DISK),1)
+OBJECTS += $(BUILD)/scrin_checks.o
+$(BUILD)/ahci_io.o: CFLAGS += -Itests
+$(BUILD)/ahci_io.o: tests/scrin_checks.h tests/scrin_fixtures.h
+$(BUILD)/scrin_%.o: tests/scrin_%.c tests/scrin_checks.h \
+        tests/scrin_fixtures.h kernel/scrin.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+endif
 ifeq ($(OPUS_TEST_SCRIN_PLAN),1)
 ifneq ($(filter 1,$(OPUS_TEST_SCRIN_REOPEN) $(OPUS_TEST_SCRIN_BOUNDARY)),)
 $(error SCRIN planning needs its own diagnostic)
@@ -166,12 +172,14 @@ ifeq ($(OPUS_TEST_SCRIN_SUCCESSOR),1)
 CFLAGS += -DOPUS_TEST_SCRIN_SUCCESSOR
 OBJECTS += $(BUILD)/scrin_successor.o
 endif
-$(BUILD)/scrin_%.o: kernel/scrin_%.c kernel/scrin.h Makefile | $(BUILD)
+$(BUILD)/scrin_alloc.o: kernel/scrin_alloc.c kernel/scrin.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 endif
 ifeq ($(OPUS_TEST_SCRIN_REOPEN),1)
 CFLAGS += -DOPUS_TEST_SCRIN_REOPEN
-$(BUILD)/ahci.o: kernel/memory.h
+OBJECTS += $(BUILD)/ahci_checks.o
+$(BUILD)/ahci.o: CFLAGS += -Itests/x86_64
+$(BUILD)/ahci.o: tests/x86_64/ahci_checks.h
 ifeq ($(OPUS_TEST_SCRIN_BOUNDARY),1)
 CFLAGS += -DOPUS_TEST_SCRIN_BOUNDARY
 endif
@@ -185,6 +193,15 @@ endif
 ifeq ($(OPUS_TEST_MISSING), 1)
 CFLAGS += -DOPUS_TEST_MISSING
 endif
+ifneq ($(OPUS_TEST_SCRIN),1)
+$(BUILD)/ahci_io.o: CFLAGS += -Itests/x86_64
+$(BUILD)/ahci_io.o: tests/x86_64/ahci_checks.h
+OBJECTS += $(BUILD)/ahci_checks.o
+endif
+$(BUILD)/ahci_checks.o: tests/x86_64/ahci_checks.c tests/x86_64/ahci_checks.h \
+        kernel/x86_64/ahci.h kernel/x86_64/pci.h kernel/memory.h kernel/scrin.h \
+        Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
 ifeq ($(F5C),write)
 CFLAGS += -DOPUS_TEST_WRITE
 else ifeq ($(F5C),verify)

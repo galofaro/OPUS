@@ -68,72 +68,10 @@ enum scrin_result
 enum scrin_result scrin_plan_file(const struct scrin_space *space,
                                   uint64_t bytes, struct scrin_plan *plan);
 
-#ifdef OPUS_TEST_SCRIN_PLAN
-/* Run the read-only allocation diagnostic on a captured bitmap pair. */
-const char *scrin_check_plan(const struct scrin_space *space);
-#endif
-
 #if defined(OPUS_TEST_SCRIN_SUCCESSOR) || defined(OPUS_TEST_SCRIN_PAYLOAD) || \
     defined(OPUS_VIGIL_DISK)
 /* Extend the unfinalised CRC over one metadata or content span. */
 uint32_t scrin_crc_update(uint32_t crc, const uint8_t *data, unsigned size);
-#endif
-
-/* Each diagnostic is compiled for exactly one inactive slot. */
-enum
-{
-#if defined(OPUS_TEST_SCRIN_DELETE)
-    SCRIN_NEXT_GENERATION = 8,
-#elif defined(OPUS_TEST_SCRIN_UPDATE)
-    SCRIN_NEXT_GENERATION = 7,
-#elif defined(OPUS_TEST_SCRIN_EMPTY)
-    SCRIN_NEXT_GENERATION = 6,
-#else
-    SCRIN_NEXT_GENERATION = 5,
-#endif
-    SCRIN_DELETE = SCRIN_NEXT_GENERATION == 8,
-    SCRIN_REPLACE = SCRIN_NEXT_GENERATION == 7,
-    SCRIN_CREATE_EMPTY = SCRIN_NEXT_GENERATION == 6,
-    SCRIN_METADATA_ONLY = SCRIN_CREATE_EMPTY || SCRIN_DELETE,
-    SCRIN_NEXT_SLOT = 1 - (SCRIN_NEXT_GENERATION & 1),
-    SCRIN_BOUNDARY_START = (SCRIN_REPLACE || SCRIN_DELETE) ? 23 : 21,
-    SCRIN_NEXT_HEADER = SCRIN_NEXT_SLOT ? SCRIN_BLOCKS - 1 : 0,
-    SCRIN_NEXT_BITMAP = SCRIN_NEXT_SLOT ? SCRIN_BLOCKS - 2 : 1,
-    SCRIN_NEXT_TABLE = SCRIN_NEXT_SLOT ? SCRIN_BLOCKS - SCRIN_RESERVED : 2,
-    SCRIN_NEXT_METADATA = SCRIN_NEXT_SLOT ? SCRIN_NEXT_TABLE : 1
-};
-
-#if defined(OPUS_TEST_SCRIN_PUBLISH) || defined(OPUS_TEST_SCRIN_FULL)
-/* Distinguish insufficient free blocks from an invalid fixture. */
-extern const char scrin_disk_full[];
-extern const char scrin_uncertain[];
-
-/* Write a permitted block or header sector with an optional flush. */
-typedef const char *(*scrin_writer)(void *context, unsigned block,
-                                    const uint8_t *data, int flush);
-
-/* Publish the verified fixture successor and remount both generations. */
-const char *scrin_publish(struct scrin_volume *v, struct scrin_space *space,
-                          scrin_reader read, scrin_writer write, void *context,
-                          const uint8_t *replacement);
-#endif
-
-#ifdef OPUS_TEST_SCRIN_FAULT
-/* Report the injected boundary and outcome after a verified remount. */
-const char *scrin_fault_name(void);
-const char *scrin_fault_status(void);
-
-/* Attempt A7 with one simulated I/O error on a disposable B6 volume. */
-const char *scrin_check_fault(struct scrin_volume *v, struct scrin_space *space,
-                              scrin_reader read, scrin_writer write,
-                              void *context, const uint8_t *edit);
-#endif
-
-#ifdef OPUS_TEST_SCRIN_SUCCESSOR
-/* Stage and remount the allocation fixture's successor in RAM. */
-const char *scrin_check_successor(struct scrin_volume *v,
-                                  const struct scrin_space *space,
-                                  scrin_reader read, void *context);
 #endif
 
 /* Optionally capture both bitmaps during validation for one operation. */

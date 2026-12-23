@@ -1,4 +1,4 @@
-#include "scrin.h"
+#include "scrin_checks.h"
 
 enum
 {

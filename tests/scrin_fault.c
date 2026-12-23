@@ -1,4 +1,4 @@
-#include "scrin.h"
+#include "scrin_checks.h"
 
 /* The phase counts successful flushes before the simulated error. */
 enum operation { WRITE, FLUSH, READ, TORN };

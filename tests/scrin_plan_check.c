@@ -1,4 +1,4 @@
-#include "scrin.h"
+#include "scrin_checks.h"
 
 /* Simulate a free run in one of two otherwise full in-memory maps. */
 static void release_run(uint8_t *map, unsigned start, unsigned count)

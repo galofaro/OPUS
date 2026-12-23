@@ -1,7 +1,7 @@
 #include "ahci.h"
 #include "paging.h"
 #ifdef OPUS_TEST_SCRIN_REOPEN
-#include "memory.h"
+#include "ahci_checks.h"
 #endif
 
 enum
@@ -218,32 +218,7 @@ void ahci_probe(void)
     }
 #endif
 #ifdef OPUS_TEST_SCRIN_REOPEN
-#ifdef OPUS_TEST_SCRIN_BOUNDARY
-    const unsigned visits = 3;
-#else
-    const unsigned visits = 2;
-#endif
-    uint64_t baseline = memory_allocated_bytes();
-    for (unsigned visit = 0; visit < visits; ++visit)
-    {
-        /* Only the number of successful visits carries over. */
-        for (size_t i = 0; i < sizeof inventory; ++i)
-        {
-            ((unsigned char *)&inventory)[i] = 0;
-        }
-        inventory.completed_reads = visit;
-        probe_once();
-        if (inventory.error || inventory.io_error)
-        {
-            return;
-        }
-        if (memory_allocated_bytes() != baseline)
-        {
-            inventory.error = "SCRIN VISIT LEAKED MEMORY";
-            return;
-        }
-        ++inventory.completed_reads;
-    }
+    ahci_checks_reopen(&inventory, probe_once);
 #else
     probe_once();
 #endif

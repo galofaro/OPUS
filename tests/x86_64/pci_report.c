@@ -1,5 +1,8 @@
 #include "pci_report.h"
 #include "x86_64/ahci.h"
+#ifdef OPUS_TEST_SCRIN_FAULT
+#include "scrin_checks.h"
+#endif
 
 #if !defined(OPUS_TEST_AHCI_REGS) || defined(OPUS_TEST_AHCI_PORTS)
 /**
