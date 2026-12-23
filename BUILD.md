@@ -913,6 +913,20 @@ Check the startup, version, commands, and memory output. Exercise the
 Enter, and bottom-row scrolling. Shut down, remove the USB, and verify
 that Arch boots normally.
 
+### T440p disk-free shell and VIGIL checkpoint
+
+On December 22, 2026, the owner designated `0.02.8` at `f08ba59` after
+byte-verifying the ordinary hardware ELF on the stock Limine USB.
+The tested ELF's SHA-256 was
+`8a2f33c83dc6c1e10f4f515df8ef8179d5f79dbf6b338e8747d3d927fb6af3b8`.
+
+Cold boot, three invocation flashes in about four seconds, keyboard,
+shell, in-memory VIGIL editing, missing-disk handling, warm reboots and
+recovery into Arch passed. MEMORY reported 80 KiB kernel, 64 KiB stack,
+144 KiB core, zero allocated and a 1,228,800-byte framebuffer. Confirmed
+SHUTDOWN returned `SHUTDOWN UNSUPPORTED` and left a working prompt.
+Physical power-off and saving to a physical SCRIN disk remain unverified.
+
 ### Verified T440p checkpoint — December 21, 2026
 
 The ordinary Fundamentum `0.02.5` kernel passed the 64 MiB QEMU shell
