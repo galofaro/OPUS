@@ -34,6 +34,9 @@ struct shell_reply
 int shell_scrin_entry(unsigned id, char output[static SHELL_REPLY_SIZE]);
 #endif
 
+/* Compare a whole ASCII command with an uppercase spelling. */
+int shell_command_equals(const char input[], const char expected[]);
+
 /* Return a filename, an empty string, or null for another command. */
 const char *shell_file_name(const char *command, const char *verb);
 

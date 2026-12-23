@@ -217,6 +217,18 @@ CFLAGS += -DOPUS_TEST_MEMMAP
 OBJECTS += $(BUILD)/memory_checks.o
 endif
 
+ifneq ($(filter 1,$(OPUS_TEST_MEMMAP) $(OPUS_TEST_PAGING) \
+                  $(OPUS_TEST_PF) $(OPUS_TEST_GP)),)
+OBJECTS += $(BUILD)/diagnostic_commands.o
+$(BUILD)/shell_commands.o: CFLAGS += -DOPUS_DIAGNOSTIC_COMMANDS -Itests/shell
+$(BUILD)/shell_commands.o: tests/shell/diagnostic_commands.h
+$(BUILD)/diagnostic_commands.o: tests/shell/diagnostic_commands.c \
+        tests/shell/diagnostic_commands.h kernel/shell_commands.h \
+        kernel/format.h kernel/memory.h kernel/x86_64/exceptions.h \
+        kernel/x86_64/paging.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+endif
+
 .PHONY: all inspect
 all: $(KERNEL)
 
@@ -255,7 +267,7 @@ $(BUILD)/format.o: kernel/format.c kernel/format.h Makefile | $(BUILD)
 $(BUILD)/shell_commands.o: kernel/format.h
 $(BUILD)/shell_commands.o: kernel/shell_commands.c kernel/shell_commands.h \
 	kernel/display.h kernel/memory.h kernel/version.h \
-	kernel/x86_64/exceptions.h kernel/x86_64/paging.h Makefile | $(BUILD)
+	kernel/x86_64/exceptions.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(BUILD)/memory.o: kernel/memory.c kernel/memory.h \
