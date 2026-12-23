@@ -6,6 +6,9 @@
 #include "x86_64/exceptions.h"
 #include "x86_64/pic.h"
 #include "x86_64/pit.h"
+#ifdef OPUS_TEST_BOOT_FAULT
+#include "fault_triggers.h"
+#endif
 #ifdef OPUS_TEST_PCI
 #include "x86_64/ahci.h"
 #endif
@@ -37,33 +40,8 @@ static void start_console(void)
     exceptions_init();
     pic_init();
     pit_init();
-#ifdef OPUS_TEST_DF
-    /* Reading the unmapped stack faults. Saving the page-fault frame
-     * on that same page faults again, so the CPU must use IST1. */
-    __asm__ volatile (
-        "movabsq $0xffffc00000001000, %rsp\n\t"
-        "opus_test_df_read:\n\t"
-        "movb -8(%rsp), %al\n\t"
-        "1: hlt\n\t"
-        "jmp 1b"
-    );
-    __builtin_unreachable();
-#endif
-#ifdef OPUS_TEST_UNEXPECTED
-    /* INT saves the address immediately after the instruction. */
-    __asm__ volatile (
-        "int $0xf0\n\t"
-        "opus_test_unexpected_resume:\n\t"
-        "nop"
-        ::: "memory"
-    );
-#endif
-#ifdef OPUS_TEST_UD2
-    __asm__ volatile (
-        "opus_test_ud2:\n\t"
-        "ud2"
-        ::: "memory"
-    );
+#ifdef OPUS_TEST_BOOT_FAULT
+    fault_triggers_boot();
 #endif
 
 #if defined(OPUS_TEST_PCI) && !defined(OPUS_VIGIL_DISK)

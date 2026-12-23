@@ -195,20 +195,37 @@ $(BUILD)/kernel.o $(BUILD)/shell_commands.o: kernel/x86_64/ahci.h \
     kernel/x86_64/pci.h
 endif
 ifeq ($(OPUS_TEST_UNEXPECTED), 1)
-CFLAGS += -DOPUS_TEST_UNEXPECTED
+$(BUILD)/fault_triggers.o: CFLAGS += -DOPUS_TEST_UNEXPECTED
 endif
 ifeq ($(OPUS_TEST_UD2), 1)
-CFLAGS += -DOPUS_TEST_UD2
+$(BUILD)/fault_triggers.o: CFLAGS += -DOPUS_TEST_UD2
 endif
 ifeq ($(OPUS_TEST_DF), 1)
-$(BUILD)/kernel.o: CFLAGS += -DOPUS_TEST_DF
+$(BUILD)/fault_triggers.o: CFLAGS += -DOPUS_TEST_DF
 endif
 ifeq ($(OPUS_TEST_PF), 1)
-CFLAGS += -DOPUS_TEST_PF
+$(BUILD)/fault_triggers.o $(BUILD)/diagnostic_commands.o: CFLAGS += -DOPUS_TEST_PF
 endif
 ifeq ($(OPUS_TEST_GP), 1)
-CFLAGS += -DOPUS_TEST_GP
+$(BUILD)/fault_triggers.o $(BUILD)/diagnostic_commands.o: CFLAGS += -DOPUS_TEST_GP
 endif
+BOOT_FAULTS = $(filter 1,$(OPUS_TEST_DF) $(OPUS_TEST_UNEXPECTED) $(OPUS_TEST_UD2))
+ifneq ($(BOOT_FAULTS),)
+$(BUILD)/kernel.o $(BUILD)/fault_triggers.o: CFLAGS += -DOPUS_TEST_BOOT_FAULT
+$(BUILD)/kernel.o: CFLAGS += -Itests/x86_64
+$(BUILD)/kernel.o: tests/x86_64/fault_triggers.h
+endif
+ifneq ($(filter 1,$(OPUS_TEST_PF) $(OPUS_TEST_GP)),)
+$(BUILD)/diagnostic_commands.o: CFLAGS += -Itests/x86_64
+$(BUILD)/diagnostic_commands.o: tests/x86_64/fault_triggers.h
+endif
+ifneq ($(filter 1,$(BOOT_FAULTS) $(OPUS_TEST_PF) $(OPUS_TEST_GP)),)
+OBJECTS += $(BUILD)/fault_triggers.o
+$(BUILD)/fault_triggers.o: tests/x86_64/fault_triggers.c \
+        tests/x86_64/fault_triggers.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+endif
+
 ifeq ($(OPUS_TEST_PAGING), 1)
 CFLAGS += -DOPUS_TEST_PAGING
 endif
@@ -224,7 +241,7 @@ $(BUILD)/shell_commands.o: CFLAGS += -DOPUS_DIAGNOSTIC_COMMANDS -Itests/shell
 $(BUILD)/shell_commands.o: tests/shell/diagnostic_commands.h
 $(BUILD)/diagnostic_commands.o: tests/shell/diagnostic_commands.c \
         tests/shell/diagnostic_commands.h kernel/shell_commands.h \
-        kernel/format.h kernel/memory.h kernel/x86_64/exceptions.h \
+        kernel/format.h kernel/memory.h \
         kernel/x86_64/paging.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 endif

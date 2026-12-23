@@ -1,7 +1,9 @@
 #include "diagnostic_commands.h"
 #include "shell_commands.h"
 #include "memory.h"
-#include "x86_64/exceptions.h"
+#if defined(OPUS_TEST_PF) || defined(OPUS_TEST_GP)
+#include "fault_triggers.h"
+#endif
 #include "x86_64/paging.h"
 
 /**
@@ -323,14 +325,14 @@ const char *diagnostic_command(const char *command,
 #ifdef OPUS_TEST_PF
     if (shell_command_equals(command, "PFTEST"))
     {
-        exceptions_test_page_fault();
+        fault_triggers_page_fault();
         return "PFTEST READ SUCCEEDED";
     }
 #endif
 #ifdef OPUS_TEST_GP
     if (shell_command_equals(command, "GPTEST"))
     {
-        exceptions_test_general_protection();
+        fault_triggers_general_protection();
         return "GPTEST READ SUCCEEDED";
     }
 #endif

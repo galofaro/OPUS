@@ -224,35 +224,3 @@ void exceptions_report(uint64_t vector, uint64_t saved_rip,
         draw_fault_line(error_line, error_y);
     }
 }
-
-#ifdef OPUS_TEST_PF
-/* Read one byte at the candidate address for the page-fault test. */
-void exceptions_test_page_fault(void)
-{
-    const uintptr_t address = UINT64_C(0xffffc00000000000);
-
-    __asm__ volatile (
-        "opus_test_pf_read:\n\t"
-        "movb (%0), %%al"
-        :
-        : "r"(address)
-        : "rax", "memory"
-    );
-}
-#endif
-
-#ifdef OPUS_TEST_GP
-/* Read one byte through a noncanonical address to raise vector 13. */
-void exceptions_test_general_protection(void)
-{
-    const uintptr_t address = UINT64_C(0x8000000000000000);
-
-    __asm__ volatile (
-        "opus_test_gp_read:\n\t"
-        "movb (%0), %%al"
-        :
-        : "c"(address)
-        : "rax", "memory"
-    );
-}
-#endif
