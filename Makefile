@@ -5,7 +5,7 @@ BUILD = build
 KERNEL = $(BUILD)/opus.elf
 OBJECTS = $(BUILD)/kernel.o $(BUILD)/keyboard.o $(BUILD)/display.o \
 	  $(BUILD)/shell.o $(BUILD)/shell_commands.o $(BUILD)/memory.o \
-          $(BUILD)/invocation.o $(BUILD)/power.o
+          $(BUILD)/invocation.o $(BUILD)/power.o $(BUILD)/format.o
 
 CFLAGS = --target=x86_64-unknown-none-elf -std=c11 -O2 -Wall -Wextra \
          -ffreestanding -fno-stack-protector -fno-pic -mcmodel=kernel \
@@ -142,6 +142,15 @@ endif
 ifeq ($(OPUS_TEST_PCI), 1)
 CFLAGS += -DOPUS_TEST_PCI
 OBJECTS += $(BUILD)/ahci.o
+ifneq ($(VIGIL_DISK),1)
+OBJECTS += $(BUILD)/pci_report.o
+$(BUILD)/shell.o: CFLAGS += -Itests/x86_64
+$(BUILD)/shell.o: tests/x86_64/pci_report.h kernel/format.h
+$(BUILD)/pci_report.o: tests/x86_64/pci_report.c tests/x86_64/pci_report.h \
+        kernel/format.h kernel/x86_64/ahci.h kernel/x86_64/pci.h \
+        kernel/scrin.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+endif
 ifeq ($(OPUS_TEST_READ), 1)
 CFLAGS += -DOPUS_TEST_READ
 OBJECTS += $(BUILD)/ahci_io.o
@@ -240,6 +249,10 @@ $(BUILD)/shell.o: kernel/shell.c kernel/shell.h kernel/shell_commands.h \
 	kernel/display.h kernel/keyboard.h kernel/x86_64/power.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
+$(BUILD)/format.o: kernel/format.c kernel/format.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
+
+$(BUILD)/shell_commands.o: kernel/format.h
 $(BUILD)/shell_commands.o: kernel/shell_commands.c kernel/shell_commands.h \
 	kernel/display.h kernel/memory.h kernel/version.h \
 	kernel/x86_64/exceptions.h kernel/x86_64/paging.h Makefile | $(BUILD)
@@ -589,6 +602,12 @@ override STORAGE_IMAGE = build/storage/f5c/opus-data.img
 endif
 STORAGE_DRIVE = -drive "if=none,id=opusdata,format=raw,file=$(STORAGE_IMAGE)" \
                 -device ide-hd,drive=opusdata,bus=ide.1,serial=OPUS-DATA
+
+.PHONY: check-format
+check-format: | $(BUILD)
+	$(CC) -std=c11 -Wall -Wextra -Wpedantic -Ikernel tests/host/format_check.c \
+	    kernel/format.c -o "$(BUILD)/format-check"
+	"$(BUILD)/format-check"
 
 .PHONY: check-vigil
 check-vigil: $(BUILD)/scrin

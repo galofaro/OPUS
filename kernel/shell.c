@@ -1,4 +1,7 @@
 #include "shell.h"
+#if defined(OPUS_TEST_PCI) && !defined(OPUS_VIGIL_DISK)
+#include "pci_report.h"
+#endif
 #include "editor.h"
 #ifdef OPUS_VIGIL_DISK
 #include "scrin_document.h"
@@ -238,9 +241,13 @@ void shell_run_once(unsigned prompt_x)
     unsigned prompt_y = PROMPT_Y;
     char output[SHELL_REPLY_SIZE];
 #if defined(OPUS_TEST_PCI) && !defined(OPUS_VIGIL_DISK)
-    shell_pci_report(output);
+    char report[1536];
+    struct format_buffer buffer;
+    format_init(&buffer, report, sizeof report);
+    pci_report(&buffer);
+    const char *text = buffer.failed ? "PCI REPORT TOO LONG" : report;
     unsigned width = (display_width() - prompt_x) / DISPLAY_CELL_WIDTH;
-    prompt_y = draw_reply(output, prompt_x, prompt_y, width);
+    prompt_y = draw_reply(text, prompt_x, prompt_y, width);
 #ifdef OPUS_TEST_SCRIN
     for (unsigned i = 1; i < SCRIN_RECORDS; i++)
     {
