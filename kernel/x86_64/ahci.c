@@ -26,7 +26,7 @@ static uint32_t read_register(uintptr_t base, unsigned offset)
 }
 
 #ifdef OPUS_TEST_AHCI_REGS
-#if !defined(OPUS_TEST_PCI) || defined(OPUS_TEST_READ)
+#if !defined(OPUS_PCI) || defined(OPUS_AHCI_IO)
 #error "AHCI register discovery requires PCI without storage I/O"
 #endif
 
@@ -138,7 +138,7 @@ static int inspect_ports(uintptr_t base)
             p->signature = read_register(base, port + PORT_SIGNATURE);
         }
     }
-#ifdef OPUS_TEST_READ
+#ifdef OPUS_AHCI_IO
     ahci_check_io(base, &inventory);
 #endif
     return 1;
@@ -190,7 +190,7 @@ static void probe_once(void)
         inventory.error = "PCI MEMORY ACCESS DISABLED";
         return;
     }
-#ifdef OPUS_TEST_READ
+#ifdef OPUS_AHCI_IO
     if (!(command & (1u << 2)))
     {
         inventory.error = "PCI BUS MASTER DISABLED";

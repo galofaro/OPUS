@@ -1,6 +1,9 @@
 #include <limine.h>
 #include <stdint.h>
 #include "memory.h"
+#ifdef OPUS_TEST_MEMMAP
+#include "memory_access.h"
+#endif
 
 enum
 {

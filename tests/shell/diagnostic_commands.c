@@ -2,6 +2,7 @@
 #include "shell_commands.h"
 #ifdef OPUS_TEST_MEMMAP
 #include "memory.h"
+#include "memory_access.h"
 #include "memory_checks.h"
 #endif
 #if defined(OPUS_TEST_PF) || defined(OPUS_TEST_GP)

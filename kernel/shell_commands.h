@@ -28,7 +28,7 @@ struct shell_reply
     enum shell_action action;
 };
 
-#ifdef OPUS_TEST_SCRIN
+#ifdef OPUS_SCRIN
 #include "scrin.h"
 /* Return one root listing line when this slot is a live child. */
 int shell_scrin_entry(unsigned id, char output[static SHELL_REPLY_SIZE]);

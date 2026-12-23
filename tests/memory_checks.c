@@ -1,5 +1,6 @@
 #include "memory_checks.h"
 #include "memory.h"
+#include "memory_access.h"
 #include <limine.h>
 
 /* Only ALLOC and FREE change this record. Zero marks an unused slot. */

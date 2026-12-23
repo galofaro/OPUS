@@ -9,7 +9,7 @@
 #ifdef OPUS_TEST_BOOT_FAULT
 #include "fault_triggers.h"
 #endif
-#ifdef OPUS_TEST_PCI
+#ifdef OPUS_TEST_PCI_REPORT
 #include "x86_64/ahci.h"
 #endif
 
@@ -44,7 +44,7 @@ static void start_console(void)
     fault_triggers_boot();
 #endif
 
-#if defined(OPUS_TEST_PCI) && !defined(OPUS_VIGIL_DISK)
+#ifdef OPUS_TEST_PCI_REPORT
     ahci_probe();
 #endif
     /* Keep deliberate startup faults isolated from hardware interrupts. */

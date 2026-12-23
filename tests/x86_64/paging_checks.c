@@ -1,5 +1,5 @@
 #include "paging_checks.h"
-#include "x86_64/paging.h"
+#include "paging_access.h"
 
 /**
  * paging_checks_root_entry() - Inspect the root entry for the test address

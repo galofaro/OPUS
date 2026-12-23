@@ -1,14 +1,14 @@
 #include "ahci.h"
 #include "memory.h"
-#ifndef OPUS_TEST_SCRIN
+#ifndef OPUS_SCRIN
 #include "ahci_checks.h"
 #endif
-#if defined(OPUS_TEST_SCRIN) && !defined(OPUS_VIGIL_DISK)
+#if defined(OPUS_SCRIN) && !defined(OPUS_VIGIL_DISK)
 #include "scrin_checks.h"
 #endif
 #ifdef OPUS_VIGIL_DISK
 #include "scrin_document.h"
-#ifndef OPUS_TEST_SCRIN_GUARD
+#ifndef OPUS_SCRIN_GUARD
 #error "VIGIL requires guarded Q35 storage"
 #endif
 #endif
@@ -352,9 +352,9 @@ static int decode_identity(struct ahci_port *drive,
     return drive->sectors && drive->sectors <= (UINT64_C(1) << 48);
 }
 
-#ifdef OPUS_TEST_SCRIN_GUARD
+#ifdef OPUS_SCRIN_GUARD
 #define DATA_SERIAL "OPUS-SCRIN-RW"
-#elif defined(OPUS_TEST_SCRIN)
+#elif defined(OPUS_SCRIN)
 #define DATA_SERIAL "OPUS-SCRIN"
 #else
 #define DATA_SERIAL "OPUS-DATA"
@@ -439,7 +439,7 @@ struct disk_reader
     struct transfer *dma;
 };
 
-#ifdef OPUS_TEST_SCRIN
+#ifdef OPUS_SCRIN
 /* Reuse the bounded 512-byte transfer for each sector of a SCRIN block. */
 static const char *read_scrin(void *context, unsigned index, uint8_t *dest)
 {
@@ -696,7 +696,7 @@ static const char *visit_scrin(struct disk_reader *disk)
     {
         return error;
     }
-#ifdef OPUS_TEST_SCRIN_GUARD
+#ifdef OPUS_SCRIN_GUARD
     /* Never advertise a clean target with corrupt current contents. */
     for (unsigned i = 1; i < SCRIN_RECORDS; ++i)
     {
@@ -746,7 +746,7 @@ static const char *visit_disk(uintptr_t base, struct ahci_inventory *report,
     {
         return "EXPECTED " DATA_SERIAL " ON PORT 01";
     }
-#ifdef OPUS_TEST_SCRIN_GUARD
+#ifdef OPUS_SCRIN_GUARD
     if (!report->ports[1].flush_ext)
     {
         return "FLUSH CACHE EXT UNAVAILABLE";

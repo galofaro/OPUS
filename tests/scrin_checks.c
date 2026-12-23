@@ -435,7 +435,7 @@ const char *scrin_checks_run(struct scrin_check_disk *disk)
     return check_publication(disk, disk->space);
 #elif defined(OPUS_TEST_SCRIN_PAYLOAD)
     return payload_test(disk, disk->space);
-#elif defined(OPUS_TEST_SCRIN_GUARD)
+#elif defined(OPUS_SCRIN_GUARD)
     (void)disk;
     return 0;
 #elif defined(OPUS_TEST_SCRIN_REOPEN)

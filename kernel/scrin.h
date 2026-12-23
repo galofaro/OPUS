@@ -68,11 +68,8 @@ enum scrin_result
 enum scrin_result scrin_plan_file(const struct scrin_space *space,
                                   uint64_t bytes, struct scrin_plan *plan);
 
-#if defined(OPUS_TEST_SCRIN_SUCCESSOR) || defined(OPUS_TEST_SCRIN_PAYLOAD) || \
-    defined(OPUS_VIGIL_DISK)
 /* Extend the unfinalised CRC over one metadata or content span. */
 uint32_t scrin_crc_update(uint32_t crc, const uint8_t *data, unsigned size);
-#endif
 
 /* Optionally capture both bitmaps during validation for one operation. */
 const char *scrin_mount_space(struct scrin_volume *volume, scrin_reader read,

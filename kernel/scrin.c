@@ -1,5 +1,5 @@
 #include "scrin.h"
-#ifdef OPUS_TEST_SCRIN_GUARD
+#ifdef OPUS_SCRIN_GUARD
 #include "scrin_target.h"
 #endif
 
@@ -71,7 +71,7 @@ static uint32_t update(uint32_t crc, const uint8_t *p, unsigned bytes)
 #if defined(OPUS_TEST_SCRIN_SUCCESSOR) || defined(OPUS_TEST_SCRIN_PAYLOAD) || \
     defined(OPUS_VIGIL_DISK)
 /**
- * scrin_crc_update() - Extend a diagnostic SCRIN checksum
+ * scrin_crc_update() - Extend a SCRIN checksum
  *
  * @crc:   Running CRC, initially UINT32_MAX
  * @data:  Input bytes in volume order
@@ -495,7 +495,7 @@ const char *scrin_mount_space(struct scrin_volume *v, scrin_reader read,
         }
         newest = older;
     }
-#ifdef OPUS_TEST_SCRIN_GUARD
+#ifdef OPUS_SCRIN_GUARD
     /* Only a read-only remount may recover without a bitmap pair.
      * Preflight and publication always request both maps. */
 #if defined(OPUS_TEST_SCRIN_FAULT) || defined(OPUS_VIGIL_DISK)

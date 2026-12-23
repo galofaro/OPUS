@@ -7,7 +7,7 @@
 #include "diagnostic_commands.h"
 #endif
 #include "format.h"
-#ifdef OPUS_TEST_SCRIN
+#ifdef OPUS_SCRIN
 #include "x86_64/ahci.h"
 #endif
 
@@ -77,7 +77,7 @@ const char *shell_file_name(const char *command, const char *verb)
     return command + i;
 }
 
-#ifdef OPUS_TEST_SCRIN
+#ifdef OPUS_SCRIN
 /* Format one validated root child at a time within the shell reply bound. */
 int shell_scrin_entry(unsigned id, char output[static SHELL_REPLY_SIZE])
 {

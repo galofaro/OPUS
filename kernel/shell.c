@@ -1,5 +1,5 @@
 #include "shell.h"
-#if defined(OPUS_TEST_PCI) && !defined(OPUS_VIGIL_DISK)
+#ifdef OPUS_TEST_PCI_REPORT
 #include "pci_report.h"
 #endif
 #include "editor.h"
@@ -90,7 +90,7 @@ static unsigned draw_text(const char *text, unsigned x, unsigned y,
 static unsigned draw_reply(const char *text, unsigned x, unsigned y,
                            unsigned columns)
 {
-#ifdef OPUS_TEST_SCRIN
+#ifdef OPUS_SCRIN
     for (const char *p = text; *p; p++)
     {
         __asm__ volatile ("outb %0, $0xe9" : : "a"(*p));
@@ -240,7 +240,7 @@ void shell_run_once(unsigned prompt_x)
 {
     unsigned prompt_y = PROMPT_Y;
     char output[SHELL_REPLY_SIZE];
-#if defined(OPUS_TEST_PCI) && !defined(OPUS_VIGIL_DISK)
+#ifdef OPUS_TEST_PCI_REPORT
     char report[1536];
     struct format_buffer buffer;
     format_init(&buffer, report, sizeof report);
@@ -248,7 +248,7 @@ void shell_run_once(unsigned prompt_x)
     const char *text = buffer.failed ? "PCI REPORT TOO LONG" : report;
     unsigned width = (display_width() - prompt_x) / DISPLAY_CELL_WIDTH;
     prompt_y = draw_reply(text, prompt_x, prompt_y, width);
-#ifdef OPUS_TEST_SCRIN
+#ifdef OPUS_SCRIN
     for (unsigned i = 1; i < SCRIN_RECORDS; i++)
     {
         if (shell_scrin_entry(i, output))

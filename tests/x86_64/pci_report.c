@@ -1,4 +1,5 @@
 #include "pci_report.h"
+#include "storage_selection.h"
 #include "x86_64/ahci.h"
 #ifdef OPUS_TEST_SCRIN_FAULT
 #include "scrin_checks.h"
@@ -144,7 +145,7 @@ static const char *port_description(const struct ahci_port *port)
 }
 #endif
 
-#ifdef OPUS_TEST_SCRIN
+#ifdef OPUS_SCRIN
 /**
  * show_read_result() - Append the saved SCRIN result to the shell reply
  *
@@ -225,7 +226,7 @@ static void show_read_result(struct format_buffer *buffer,
 #endif
     format_text(buffer, "\n4097 BYTES CRC 7AB57AFE 4095 ZERO BYTES");
     format_text(buffer, "\nBOUNDARY.TXT UNPUBLISHED");
-#elif defined(OPUS_TEST_SCRIN_GUARD)
+#elif defined(OPUS_SCRIN_GUARD)
     format_text(buffer, "\nOPUS-SCRIN-RW PREFLIGHT OK");
     format_text(buffer, "\nTWO VALID GENERATIONS  WRITES DISABLED");
 #elif defined(OPUS_TEST_SCRIN_SUCCESSOR)
@@ -287,7 +288,7 @@ static void show_read_result(struct format_buffer *buffer,
     }
     format_text(buffer, "\nF5D UNEXPECTED RESULT");
 }
-#elif defined(OPUS_TEST_READ)
+#elif defined(OPUS_AHCI_IO)
 /**
  * show_read_result() - Report the disk, matching bytes and test outcome
  *
@@ -403,7 +404,7 @@ void pci_report(struct format_buffer *buffer)
             format_text(buffer, " SIG ");
             format_hex(buffer, port->signature, 8);
         }
-#ifdef OPUS_TEST_READ
+#ifdef OPUS_AHCI_IO
         if (port->serial[0])
         {
             format_text(buffer, "\n  ");
@@ -415,7 +416,7 @@ void pci_report(struct format_buffer *buffer)
         }
 #endif
     }
-#ifdef OPUS_TEST_READ
+#ifdef OPUS_AHCI_IO
     show_read_result(buffer, report);
 #endif
 #endif

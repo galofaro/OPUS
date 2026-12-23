@@ -1,4 +1,7 @@
 #include "paging.h"
+#ifdef OPUS_TEST_PAGING
+#include "paging_access.h"
+#endif
 #include "memory.h"
 
 static const uint64_t temporary_address = UINT64_C(0xffffc00000000000);

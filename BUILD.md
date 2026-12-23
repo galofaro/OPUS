@@ -35,6 +35,19 @@ Continue once Make succeeds and `file` identifies a statically linked,
 64-bit x86-64 ELF executable. Record the hash to identify the kernel
 you test. For routine incremental builds, plain `make` uses `build/`.
 
+### Capabilities and diagnostics
+
+The standard QEMU target selects `OPUS_PCI`, `OPUS_AHCI_IO`, `OPUS_SCRIN`
+and `OPUS_SCRIN_GUARD` for guarded VIGIL storage. Neither ordinary build
+requires files under `tests/`. The named diagnostic targets select their
+own objects and output directories. Keep a separate fresh `BUILD` directory
+for each custom configuration because Make does not track flag changes.
+
+Existing Make commands using `OPUS_TEST_PCI`, `OPUS_TEST_READ`,
+`OPUS_TEST_SCRIN` or `OPUS_TEST_SCRIN_GUARD` still select the corresponding
+capabilities in the order above. The new names take precedence. Only the
+new capability names reach the compiler for these four settings.
+
 ## Refresh the image and boot in QEMU
 
 ```zsh
@@ -312,7 +325,7 @@ a working `VERSION` command.
 Run `make run-64m-ahci-regs` to rebuild the isolated diagnostic in
 `build/ahci-regs/` and boot q35 with only the snapshot boot drive.
 Use `make ahci-regs-kernel` to build the same ELF and image without booting.
-Both targets enable `OPUS_TEST_PCI` and `OPUS_TEST_AHCI_REGS`. Keep them
+Both targets enable `OPUS_PCI` and `OPUS_TEST_AHCI_REGS`. Keep them
 separate from the storage I/O and SCRIN targets.
 
 The diagnostic checks class `010601` and address `00:1f.2`. It accepts
@@ -393,8 +406,8 @@ zero allocated KiB. After building the diagnostic, boot the same image
 without the CD drive to check the empty-port case.
 
 ```zsh
-make BUILD=build/ahci-ports OPUS_TEST_PCI=1 OPUS_TEST_AHCI_REGS=1 \
-    OPUS_TEST_AHCI_PORTS=1 QEMU_STORAGE= run-64m
+make BUILD=build/ahci-ports OPUS_PCI=1 OPUS_TEST_AHCI_REGS=1 \
+    OPUS_TEST_AHCI_PORTS=1 QEMU_STORAGE= boot-64m
 ```
 
 Expect `NO DEVICE DETECTED` on port 5.

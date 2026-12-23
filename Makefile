@@ -16,11 +16,33 @@ OBJECTS += $(BUILD)/gdt.o $(BUILD)/gdt_entry.o \
            $(BUILD)/exceptions.o $(BUILD)/exceptions_entry.o $(BUILD)/pic.o
 OBJECTS += $(BUILD)/pci.o $(BUILD)/editor.o $(BUILD)/editor_screen.o
 $(BUILD)/editor.o $(BUILD)/editor_screen.o: $(BUILD)/%.o: kernel/%.c \
-        kernel/editor.h kernel/keyboard.h kernel/display.h kernel/scrin.h \
-        kernel/scrin_document.h Makefile | $(BUILD)
+        kernel/editor.h kernel/keyboard.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
-$(BUILD)/shell.o: kernel/editor.h kernel/scrin_document.h
+$(BUILD)/editor_screen.o: kernel/display.h kernel/scrin.h kernel/scrin_document.h
+$(BUILD)/shell.o: kernel/editor.h
 $(BUILD)/keyboard.o: kernel/x86_64/timer.h
+
+# Older direct Make invocations can still select the same capabilities.
+OPUS_PCI ?= $(OPUS_TEST_PCI)
+OPUS_AHCI_IO ?= $(OPUS_TEST_READ)
+OPUS_SCRIN ?= $(OPUS_TEST_SCRIN)
+OPUS_SCRIN_GUARD ?= $(OPUS_TEST_SCRIN_GUARD)
+
+# Keep the layout of the AHCI inventory identical in all its readers.
+AHCI_USERS = $(BUILD)/ahci.o $(BUILD)/ahci_io.o $(BUILD)/ahci_checks.o \
+             $(BUILD)/pci_report.o
+ifneq ($(VIGIL_DISK),1)
+AHCI_USERS += $(BUILD)/kernel.o
+endif
+ifeq ($(OPUS_SCRIN),1)
+AHCI_USERS += $(BUILD)/shell_commands.o
+endif
+
+# These objects share the selected fixture layout and write plan.
+SCRIN_SCENARIO = $(BUILD)/ahci_io.o $(BUILD)/pci_report.o \
+                 $(BUILD)/scrin_checks.o $(BUILD)/scrin_successor.o \
+                 $(BUILD)/scrin_fixtures.o $(BUILD)/scrin_fault.o \
+                 $(BUILD)/scrin_plan_check.o
 
 ifeq ($(VIGIL_DISK),1)
 ifeq ($(STANDARD_QEMU),1)
@@ -34,45 +56,47 @@ ifneq ($(BUILD),build/f7)
 $(error Use the isolated build/f7 directory for VIGIL storage)
 endif
 endif
-ifneq ($(OPUS_TEST_SCRIN_GUARD)$(SCRIN_PAYLOAD),1)
+ifneq ($(OPUS_SCRIN_GUARD)$(SCRIN_PAYLOAD),1)
 $(error VIGIL needs independent guarded storage)
 endif
-CFLAGS += -DOPUS_VIGIL_DISK
+$(BUILD)/shell.o $(BUILD)/editor_screen.o $(BUILD)/scrin.o \
+$(BUILD)/ahci.o $(BUILD)/ahci_io.o: CFLAGS += -DOPUS_VIGIL_DISK
 OBJECTS += $(BUILD)/scrin_document.o $(BUILD)/scrin_alloc.o
 $(BUILD)/scrin_document.o $(BUILD)/scrin_alloc.o: $(BUILD)/%.o: kernel/%.c \
-        kernel/scrin.h kernel/scrin_document.h Makefile | $(BUILD)
+        kernel/scrin.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
-$(BUILD)/ahci_io.o: kernel/scrin_document.h
+$(BUILD)/ahci_io.o $(BUILD)/scrin_document.o $(BUILD)/shell.o: \
+    kernel/scrin_document.h
 endif
 ifeq ($(OPUS_TEST_AHCI_PORTS),1)
 ifneq ($(OPUS_TEST_AHCI_REGS),1)
 $(error SATA port discovery requires OPUS_TEST_AHCI_REGS=1)
 endif
-CFLAGS += -DOPUS_TEST_AHCI_PORTS
+$(AHCI_USERS): CFLAGS += -DOPUS_TEST_AHCI_PORTS
 endif
 ifeq ($(OPUS_TEST_AHCI_REGS),1)
-ifneq ($(OPUS_TEST_PCI),1)
-$(error AHCI register discovery requires OPUS_TEST_PCI=1)
+ifneq ($(OPUS_PCI),1)
+$(error AHCI register discovery requires OPUS_PCI=1)
 endif
-ifneq ($(filter 1 write verify,$(OPUS_TEST_READ) $(OPUS_TEST_SCRIN) \
+ifneq ($(filter 1 write verify,$(OPUS_AHCI_IO) $(OPUS_SCRIN) \
         $(OPUS_TEST_MISSING) $(F5C)),)
 $(error AHCI register discovery cannot include storage I/O)
 endif
-CFLAGS += -DOPUS_TEST_AHCI_REGS
+$(AHCI_USERS): CFLAGS += -DOPUS_TEST_AHCI_REGS
 endif
 override SCRIN_FAULTS := 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
 ifneq ($(strip $(SCRIN_PAYLOAD)),)
 ifneq ($(words $(SCRIN_PAYLOAD)),1)
 $(error Select exactly one SCRIN payload mode)
 endif
-ifneq ($(OPUS_TEST_SCRIN_GUARD),1)
+ifneq ($(OPUS_SCRIN_GUARD),1)
 $(error SCRIN payload requires the dedicated target checks)
 endif
 ifeq ($(SCRIN_PAYLOAD),write)
 ifneq ($(BUILD),build/f6c-payload-write)
 $(error Use the isolated payload write target)
 endif
-CFLAGS += -DOPUS_TEST_SCRIN_STORE
+$(SCRIN_SCENARIO): CFLAGS += -DOPUS_TEST_SCRIN_STORE
 else ifeq ($(SCRIN_PAYLOAD),verify)
 ifneq ($(BUILD),build/f6c-payload-verify)
 $(error Use the isolated payload verification target)
@@ -82,7 +106,7 @@ ifeq ($(SCRIN_PAYLOAD),full)
 ifneq ($(BUILD),build/f6d-full)
 $(error Use the isolated full-disk test)
 endif
-CFLAGS += -DOPUS_TEST_SCRIN_FULL -DOPUS_TEST_SCRIN_UPDATE
+$(SCRIN_SCENARIO): CFLAGS += -DOPUS_TEST_SCRIN_FULL -DOPUS_TEST_SCRIN_UPDATE
 else ifeq ($(SCRIN_PAYLOAD),fault)
 ifneq ($(words $(SCRIN_FAULT)),1)
 $(error Select a single SCRIN_FAULT from 1 to 15)
@@ -93,7 +117,8 @@ endif
 ifneq ($(BUILD),build/f6d-fault-$(SCRIN_FAULT))
 $(error Use the isolated fault test)
 endif
-CFLAGS += -DOPUS_TEST_SCRIN_PUBLISH -DOPUS_TEST_SCRIN_UPDATE \
+$(SCRIN_SCENARIO): CFLAGS += -DOPUS_TEST_SCRIN_PUBLISH -DOPUS_TEST_SCRIN_UPDATE
+$(SCRIN_SCENARIO) $(BUILD)/scrin.o: CFLAGS += \
           -DOPUS_TEST_SCRIN_FAULT=$(SCRIN_FAULT)
 OBJECTS += $(BUILD)/scrin_fault.o
 $(BUILD)/pci_report.o: CFLAGS += -Itests
@@ -102,114 +127,119 @@ else
 ifneq ($(BUILD),build/f6c-$(SCRIN_PAYLOAD))
 $(error Use the isolated publication target)
 endif
-CFLAGS += -DOPUS_TEST_SCRIN_PUBLISH
+$(SCRIN_SCENARIO): CFLAGS += -DOPUS_TEST_SCRIN_PUBLISH
 endif
 OBJECTS += $(BUILD)/scrin_successor.o
 else ifneq ($(filter published empty-verify update-verify delete-verify,$(SCRIN_PAYLOAD)),)
 ifneq ($(BUILD),build/f6c-$(SCRIN_PAYLOAD))
 $(error Use the isolated publication verifier)
 endif
-CFLAGS += -DOPUS_TEST_SCRIN_PUBLISHED
+$(SCRIN_SCENARIO): CFLAGS += -DOPUS_TEST_SCRIN_PUBLISHED
 else
 $(error Invalid SCRIN payload mode)
 endif
 ifneq ($(filter empty empty-verify,$(SCRIN_PAYLOAD)),)
-CFLAGS += -DOPUS_TEST_SCRIN_EMPTY
+$(SCRIN_SCENARIO): CFLAGS += -DOPUS_TEST_SCRIN_EMPTY
 else ifneq ($(filter update update-verify,$(SCRIN_PAYLOAD)),)
-CFLAGS += -DOPUS_TEST_SCRIN_UPDATE
+$(SCRIN_SCENARIO): CFLAGS += -DOPUS_TEST_SCRIN_UPDATE
 else ifneq ($(filter delete delete-verify,$(SCRIN_PAYLOAD)),)
-CFLAGS += -DOPUS_TEST_SCRIN_DELETE
+$(SCRIN_SCENARIO): CFLAGS += -DOPUS_TEST_SCRIN_DELETE
 endif
-CFLAGS += -DOPUS_TEST_SCRIN_PAYLOAD
+$(SCRIN_SCENARIO) $(BUILD)/scrin.o: CFLAGS += -DOPUS_TEST_SCRIN_PAYLOAD
 OBJECTS += $(BUILD)/scrin_alloc.o $(BUILD)/scrin_fixtures.o
 $(BUILD)/scrin_alloc.o: kernel/scrin_alloc.c kernel/scrin.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 endif
-ifeq ($(OPUS_TEST_SCRIN_GUARD),1)
-ifneq ($(OPUS_TEST_PCI)$(OPUS_TEST_READ)$(OPUS_TEST_SCRIN),111)
-$(error SCRIN preflight requires PCI, READ and SCRIN)
+ifeq ($(OPUS_SCRIN_GUARD),1)
+ifneq ($(OPUS_PCI)$(OPUS_AHCI_IO)$(OPUS_SCRIN),111)
+$(error SCRIN preflight requires PCI, AHCI I/O and SCRIN)
 endif
 ifneq ($(strip $(F5C) $(filter 1,$(OPUS_TEST_MISSING) $(OPUS_TEST_SCRIN_PLAN) \
         $(OPUS_TEST_SCRIN_REOPEN) $(OPUS_TEST_SCRIN_BOUNDARY) \
         $(OPUS_TEST_SCRIN_SUCCESSOR))),)
 $(error SCRIN preflight cannot share a storage diagnostic)
 endif
-CFLAGS += -DOPUS_TEST_SCRIN_GUARD
+$(BUILD)/scrin.o $(BUILD)/scrin_checks.o \
+$(BUILD)/ahci_io.o $(BUILD)/pci_report.o: CFLAGS += -DOPUS_SCRIN_GUARD
 $(BUILD)/scrin.o: kernel/scrin_target.h
 endif
-ifeq ($(OPUS_TEST_PCI), 1)
-CFLAGS += -DOPUS_TEST_PCI
+ifeq ($(OPUS_PCI), 1)
+$(AHCI_USERS): CFLAGS += -DOPUS_PCI
 OBJECTS += $(BUILD)/ahci.o
 ifneq ($(VIGIL_DISK),1)
 OBJECTS += $(BUILD)/pci_report.o
+$(BUILD)/kernel.o $(BUILD)/shell.o: CFLAGS += -DOPUS_TEST_PCI_REPORT
+$(BUILD)/kernel.o: kernel/x86_64/ahci.h kernel/x86_64/pci.h
 $(BUILD)/shell.o: CFLAGS += -Itests/x86_64
 $(BUILD)/shell.o: tests/x86_64/pci_report.h kernel/format.h
 $(BUILD)/pci_report.o: tests/x86_64/pci_report.c tests/x86_64/pci_report.h \
-        kernel/format.h kernel/x86_64/ahci.h kernel/x86_64/pci.h \
-        kernel/scrin.h Makefile | $(BUILD)
+        tests/x86_64/storage_selection.h kernel/format.h \
+        kernel/x86_64/ahci.h kernel/x86_64/pci.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 endif
-ifeq ($(OPUS_TEST_READ), 1)
-CFLAGS += -DOPUS_TEST_READ
+ifeq ($(OPUS_AHCI_IO), 1)
+$(AHCI_USERS): CFLAGS += -DOPUS_AHCI_IO
 OBJECTS += $(BUILD)/ahci_io.o
-ifeq ($(OPUS_TEST_SCRIN),1)
-CFLAGS += -DOPUS_TEST_SCRIN
+ifeq ($(OPUS_SCRIN),1)
+$(AHCI_USERS) $(BUILD)/shell.o $(BUILD)/diagnostic_commands.o: \
+    CFLAGS += -DOPUS_SCRIN
 ifneq ($(VIGIL_DISK),1)
 OBJECTS += $(BUILD)/scrin_checks.o
 $(BUILD)/ahci_io.o: CFLAGS += -Itests
 $(BUILD)/ahci_io.o: tests/scrin_checks.h tests/scrin_fixtures.h
-$(BUILD)/scrin_%.o: tests/scrin_%.c tests/scrin_checks.h \
-        tests/scrin_fixtures.h kernel/scrin.h Makefile | $(BUILD)
+$(BUILD)/scrin_checks.o $(BUILD)/scrin_plan_check.o $(BUILD)/scrin_fault.o \
+$(BUILD)/scrin_successor.o: tests/scrin_checks.h
+$(BUILD)/scrin_%.o: tests/scrin_%.c tests/scrin_fixtures.h \
+        kernel/scrin.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 endif
 ifeq ($(OPUS_TEST_SCRIN_PLAN),1)
 ifneq ($(filter 1,$(OPUS_TEST_SCRIN_REOPEN) $(OPUS_TEST_SCRIN_BOUNDARY)),)
 $(error SCRIN planning needs its own diagnostic)
 endif
-CFLAGS += -DOPUS_TEST_SCRIN_PLAN
+$(SCRIN_SCENARIO): CFLAGS += -DOPUS_TEST_SCRIN_PLAN
 OBJECTS += $(BUILD)/scrin_alloc.o $(BUILD)/scrin_plan_check.o
 ifeq ($(OPUS_TEST_SCRIN_SUCCESSOR),1)
-CFLAGS += -DOPUS_TEST_SCRIN_SUCCESSOR
+$(SCRIN_SCENARIO) $(BUILD)/scrin.o: CFLAGS += -DOPUS_TEST_SCRIN_SUCCESSOR
 OBJECTS += $(BUILD)/scrin_successor.o
 endif
 $(BUILD)/scrin_alloc.o: kernel/scrin_alloc.c kernel/scrin.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 endif
 ifeq ($(OPUS_TEST_SCRIN_REOPEN),1)
-CFLAGS += -DOPUS_TEST_SCRIN_REOPEN
+$(AHCI_USERS) $(BUILD)/scrin_checks.o: CFLAGS += -DOPUS_TEST_SCRIN_REOPEN
 OBJECTS += $(BUILD)/ahci_checks.o
 $(BUILD)/ahci.o: CFLAGS += -Itests/x86_64
 $(BUILD)/ahci.o: tests/x86_64/ahci_checks.h
+$(BUILD)/ahci_checks.o: kernel/memory.h
 ifeq ($(OPUS_TEST_SCRIN_BOUNDARY),1)
-CFLAGS += -DOPUS_TEST_SCRIN_BOUNDARY
+$(BUILD)/ahci_checks.o $(SCRIN_SCENARIO): CFLAGS += -DOPUS_TEST_SCRIN_BOUNDARY
 endif
 endif
 OBJECTS += $(BUILD)/scrin.o
 $(BUILD)/scrin.o: kernel/scrin.c kernel/scrin.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
-$(BUILD)/kernel.o $(BUILD)/shell.o $(BUILD)/shell_commands.o \
-$(BUILD)/ahci.o $(BUILD)/ahci_io.o: kernel/scrin.h
+$(AHCI_USERS) $(BUILD)/shell.o $(BUILD)/diagnostic_commands.o: kernel/scrin.h
+$(BUILD)/shell_commands.o: kernel/x86_64/ahci.h kernel/x86_64/pci.h
 endif
 ifeq ($(OPUS_TEST_MISSING), 1)
-CFLAGS += -DOPUS_TEST_MISSING
+$(BUILD)/pci_report.o: CFLAGS += -DOPUS_TEST_MISSING
 endif
-ifneq ($(OPUS_TEST_SCRIN),1)
+ifneq ($(OPUS_SCRIN),1)
 $(BUILD)/ahci_io.o: CFLAGS += -Itests/x86_64
 $(BUILD)/ahci_io.o: tests/x86_64/ahci_checks.h
 OBJECTS += $(BUILD)/ahci_checks.o
 endif
 $(BUILD)/ahci_checks.o: tests/x86_64/ahci_checks.c tests/x86_64/ahci_checks.h \
-        kernel/x86_64/ahci.h kernel/x86_64/pci.h kernel/memory.h kernel/scrin.h \
-        Makefile | $(BUILD)
+        kernel/x86_64/ahci.h kernel/x86_64/pci.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 ifeq ($(F5C),write)
-CFLAGS += -DOPUS_TEST_WRITE
+$(BUILD)/ahci_checks.o $(BUILD)/ahci_io.o $(BUILD)/pci_report.o: \
+    CFLAGS += -DOPUS_TEST_WRITE
 else ifeq ($(F5C),verify)
-CFLAGS += -DOPUS_TEST_VERIFY
+$(BUILD)/ahci_checks.o $(BUILD)/pci_report.o: CFLAGS += -DOPUS_TEST_VERIFY
 endif
 endif
-$(BUILD)/kernel.o $(BUILD)/shell_commands.o: kernel/x86_64/ahci.h \
-    kernel/x86_64/pci.h
 endif
 ifeq ($(OPUS_TEST_UNEXPECTED), 1)
 $(BUILD)/fault_triggers.o: CFLAGS += -DOPUS_TEST_UNEXPECTED
@@ -244,23 +274,28 @@ $(BUILD)/fault_triggers.o: tests/x86_64/fault_triggers.c \
 endif
 
 ifeq ($(OPUS_TEST_PAGING), 1)
-$(BUILD)/paging.o $(BUILD)/paging_checks.o $(BUILD)/diagnostic_commands.o: \
+$(BUILD)/paging.o: CFLAGS += -Itests/x86_64
+$(BUILD)/paging.o: tests/x86_64/paging_access.h
+$(BUILD)/paging.o $(BUILD)/diagnostic_commands.o: \
     CFLAGS += -DOPUS_TEST_PAGING
 OBJECTS += $(BUILD)/paging_checks.o
 $(BUILD)/diagnostic_commands.o: CFLAGS += -Itests/x86_64
 $(BUILD)/diagnostic_commands.o: tests/x86_64/paging_checks.h
 $(BUILD)/paging_checks.o: tests/x86_64/paging_checks.c \
-        tests/x86_64/paging_checks.h kernel/x86_64/paging.h kernel/format.h \
+        tests/x86_64/paging_checks.h tests/x86_64/paging_access.h kernel/format.h \
         Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 endif
 ifeq ($(OPUS_TEST_MEMMAP), 1)
-CFLAGS += -DOPUS_TEST_MEMMAP
+$(BUILD)/memory.o $(BUILD)/shell.o $(BUILD)/shell_commands.o \
+$(BUILD)/diagnostic_commands.o: CFLAGS += -DOPUS_TEST_MEMMAP
 OBJECTS += $(BUILD)/memory_checks.o
-$(BUILD)/diagnostic_commands.o: CFLAGS += -Itests
+$(BUILD)/memory.o $(BUILD)/diagnostic_commands.o: CFLAGS += -Itests
+$(BUILD)/memory.o $(BUILD)/diagnostic_commands.o: tests/memory_access.h
 $(BUILD)/diagnostic_commands.o: tests/memory_checks.h kernel/memory.h
 $(BUILD)/memory_checks.o: tests/memory_checks.c tests/memory_checks.h \
-        kernel/memory.h vendor/limine-12.11.2/include/limine.h Makefile | $(BUILD)
+        tests/memory_access.h kernel/memory.h \
+        vendor/limine-12.11.2/include/limine.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 endif
 
@@ -429,17 +464,17 @@ check-scrin: scrin-tools
 	done < tools/scrin_cases.txt
 
 scrin-kernel:
-	$(MAKE) BUILD="$(BUILD)/f6b" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 \
-	    OPUS_TEST_SCRIN=1 F5C= "$(BUILD)/f6b/opus-64m.img"
+	$(MAKE) BUILD="$(BUILD)/f6b" OPUS_PCI=1 OPUS_AHCI_IO=1 \
+	    OPUS_SCRIN=1 F5C= "$(BUILD)/f6b/opus-64m.img"
 
 # The IDE device requires a writable backend. Isolate both disks in snapshots.
 run-64m-scrin:
-	$(MAKE) BUILD="$(BUILD)/f6b" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 \
-	    OPUS_TEST_SCRIN=1 F5C= boot-64m
+	$(MAKE) BUILD="$(BUILD)/f6b" OPUS_PCI=1 OPUS_AHCI_IO=1 \
+	    OPUS_SCRIN=1 F5C= boot-64m
 
 # Plan against two different generations without enabling ATA writes.
 SCRIN_PLAN_BUILD = $(BUILD)/f6c-plan
-SCRIN_PLAN_FLAGS = OPUS_TEST_PCI=1 OPUS_TEST_READ=1 OPUS_TEST_SCRIN=1 \
+SCRIN_PLAN_FLAGS = OPUS_PCI=1 OPUS_AHCI_IO=1 OPUS_SCRIN=1 \
                    OPUS_TEST_SCRIN_PLAN=1 F5C=
 .PHONY: scrin-plan-kernel run-64m-scrin-plan
 scrin-plan-kernel:
@@ -464,7 +499,7 @@ run-64m-scrin-successor:
 
 # Two independent read-only visits. Keep both drives in snapshots.
 SCRIN_REOPEN_BUILD = $(BUILD)/f6c-reopen
-SCRIN_REOPEN_FLAGS = OPUS_TEST_PCI=1 OPUS_TEST_READ=1 OPUS_TEST_SCRIN=1 \
+SCRIN_REOPEN_FLAGS = OPUS_PCI=1 OPUS_AHCI_IO=1 OPUS_SCRIN=1 \
                      OPUS_TEST_SCRIN_REOPEN=1 F5C=
 .PHONY: scrin-reopen-kernel run-64m-scrin-reopen
 scrin-reopen-kernel:
@@ -489,8 +524,8 @@ run-64m-scrin-boundary:
 
 # Preflight and payload diagnostics share the dedicated device identity.
 SCRIN_GUARD_BUILD = $(BUILD)/f6c-guard
-SCRIN_GUARD_FLAGS = OPUS_TEST_PCI=1 OPUS_TEST_READ=1 OPUS_TEST_SCRIN=1 \
-                    OPUS_TEST_SCRIN_GUARD=1
+SCRIN_GUARD_FLAGS = OPUS_PCI=1 OPUS_AHCI_IO=1 OPUS_SCRIN=1 \
+                    OPUS_SCRIN_GUARD=1
 .PHONY: scrin-guard-kernel run-64m-scrin-guard check-scrin-target
 scrin-guard-kernel:
 	$(MAKE) -B BUILD="$(SCRIN_GUARD_BUILD)" $(SCRIN_GUARD_FLAGS) \
@@ -624,7 +659,7 @@ else ifeq ($(SCRIN_PAYLOAD),full)
 boot-64m: | check-scrin-full
 override QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,snapshot=on,file=$(SCRIN_FULL_FILE)" \
                -device ide-hd,drive=scrin,bus=ide.1,serial=OPUS-SCRIN-RW
-else ifeq ($(OPUS_TEST_SCRIN_GUARD),1)
+else ifeq ($(OPUS_SCRIN_GUARD),1)
 ifneq ($(filter published empty,$(SCRIN_PAYLOAD)),)
 boot-64m: | check-scrin-published
 else ifneq ($(filter publish verify,$(SCRIN_PAYLOAD)),)
@@ -645,7 +680,7 @@ else
 override QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,file=$(SCRIN_RW_FILE)" \
                -device ide-hd,drive=scrin,bus=ide.1,serial=OPUS-SCRIN-RW
 endif
-else ifeq ($(OPUS_TEST_SCRIN),1)
+else ifeq ($(OPUS_SCRIN),1)
 QEMU_STORAGE = -drive "if=none,id=scrin,format=raw,snapshot=on,file=$(SCRIN_IMAGE)" \
                -device ide-hd,drive=scrin,bus=ide.1,serial=OPUS-SCRIN
 endif
@@ -669,7 +704,7 @@ check-vigil: $(BUILD)/scrin
 	    kernel/editor.c -o "$(BUILD)/editor-check"
 	"$(BUILD)/editor-check"
 	$(CC) -std=c11 -Wall -Wextra -Wpedantic -Ikernel -DOPUS_VIGIL_DISK \
-	    -DOPUS_TEST_SCRIN_GUARD tools/document_check.c kernel/scrin.c \
+	    -DOPUS_SCRIN_GUARD tools/document_check.c kernel/scrin.c \
 	    kernel/scrin_alloc.c kernel/scrin_document.c -o "$(BUILD)/document-check"
 	@set -e; dir=$$(mktemp -d "$(BUILD)/vigil-tests.XXXXXX"); \
 	"$<" --fixture writable "$$dir/writable.img" >/dev/null; \
@@ -709,24 +744,24 @@ run-64m-storage: boot-64m
 
 .PHONY: run-64m-pci
 run-64m-pci:
-	$(MAKE) BUILD="$(BUILD)/pci" OPUS_TEST_PCI=1 run-64m-storage
+	$(MAKE) BUILD="$(BUILD)/pci" OPUS_PCI=1 run-64m-storage
 
 # Rebuild in isolation so an older storage kernel cannot be reused.
 # Register discovery needs only the snapshot boot drive.
 AHCI_REGS_BUILD = $(BUILD)/ahci-regs
 .PHONY: ahci-regs-kernel run-64m-ahci-regs
 ahci-regs-kernel:
-	$(MAKE) -B BUILD="$(AHCI_REGS_BUILD)" OPUS_TEST_PCI=1 \
+	$(MAKE) -B BUILD="$(AHCI_REGS_BUILD)" OPUS_PCI=1 \
 	    OPUS_TEST_AHCI_REGS=1 "$(AHCI_REGS_BUILD)/opus-64m.img"
 
 run-64m-ahci-regs:
-	$(MAKE) -B BUILD="$(AHCI_REGS_BUILD)" OPUS_TEST_PCI=1 \
+	$(MAKE) -B BUILD="$(AHCI_REGS_BUILD)" OPUS_PCI=1 \
 	    OPUS_TEST_AHCI_REGS=1 QEMU_STORAGE= boot-64m
 
 # Keep the register-only checkpoint intact. Use an empty virtual CD drive
 # on SATA port 5 alongside the snapshot boot disk on port 0.
 AHCI_PORTS_BUILD = $(BUILD)/ahci-ports
-AHCI_PORTS_FLAGS = OPUS_TEST_PCI=1 OPUS_TEST_AHCI_REGS=1 OPUS_TEST_AHCI_PORTS=1
+AHCI_PORTS_FLAGS = OPUS_PCI=1 OPUS_TEST_AHCI_REGS=1 OPUS_TEST_AHCI_PORTS=1
 .PHONY: ahci-ports-kernel run-64m-ahci-ports
 ahci-ports-kernel:
 	$(MAKE) -B BUILD="$(AHCI_PORTS_BUILD)" $(AHCI_PORTS_FLAGS) \
@@ -738,7 +773,7 @@ run-64m-ahci-ports:
 
 .PHONY: run-64m-read
 run-64m-read:
-	$(MAKE) BUILD="$(BUILD)/read" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 \
+	$(MAKE) BUILD="$(BUILD)/read" OPUS_PCI=1 OPUS_AHCI_IO=1 \
 	    F5C= run-64m-storage
 
 # Only the write build contains ATA write commands. The second invocation
@@ -746,18 +781,18 @@ run-64m-read:
 .PHONY: run-64m-write run-64m-verify
 run-64m-write:
 	python3 tools/f5c.py prepare
-	$(MAKE) BUILD="$(BUILD)/write" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 \
+	$(MAKE) BUILD="$(BUILD)/write" OPUS_PCI=1 OPUS_AHCI_IO=1 \
 	    F5C=write run-64m-storage
 
 run-64m-verify:
 	python3 tools/f5c.py verify
-	$(MAKE) BUILD="$(BUILD)/verify" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 \
+	$(MAKE) BUILD="$(BUILD)/verify" OPUS_PCI=1 OPUS_AHCI_IO=1 \
 	    F5C=verify run-64m-storage
 
 # Exercise the normal disk search with only the snapshot boot disk attached.
 .PHONY: run-64m-missing
 run-64m-missing:
-	$(MAKE) BUILD="$(BUILD)/missing" OPUS_TEST_PCI=1 OPUS_TEST_READ=1 \
+	$(MAKE) BUILD="$(BUILD)/missing" OPUS_PCI=1 OPUS_AHCI_IO=1 \
 	    OPUS_TEST_MISSING=1 F5C= QEMU_STORAGE= boot-64m
 
 .PHONY: boot-64m

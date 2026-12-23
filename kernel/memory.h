@@ -38,17 +38,6 @@ int memory_read_range(uint64_t index, struct memory_range *range);
 /*Find eight consecutive usable pages for the first physical pool. */
 int memory_find_pool_base(uint64_t *result);
 
-#ifdef OPUS_TEST_MEMMAP
-struct memory_pool_status
-{
-    uint64_t base;
-    unsigned free_pages;
-};
-
-/* Report the selected pool's physical base and number of free pages. */
-int memory_read_pool_status(struct memory_pool_status *result);
-#endif
-
 /* Claim the first free pool page, returning its physical address or zero. */
 uint64_t memory_allocate_page(void);
 
@@ -63,10 +52,5 @@ int memory_release_object(void *object);
 
 /* Copy Limine's direct-map offset into the caller's result. */
 int memory_read_direct_map_offset(uint64_t *result);
-
-#ifdef OPUS_TEST_MEMMAP
-/* Count occupied object slots directly from the allocator's bitmap. */
-unsigned memory_live_object_count(void);
-#endif
 
 #endif
