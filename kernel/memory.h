@@ -4,6 +4,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+enum
+{
+    MEMORY_PAGE_SIZE = 4096,
+    MEMORY_POOL_PAGES = 8
+};
+
 /* Initialize memory accounting when the boot request succeeded. */
 int memory_init(void);
 
@@ -61,24 +67,6 @@ int memory_read_direct_map_offset(uint64_t *result);
 #ifdef OPUS_TEST_MEMMAP
 /* Count occupied object slots directly from the allocator's bitmap. */
 unsigned memory_live_object_count(void);
-
-/* Fill the object pool and verify that one more request fails cleanly. */
-int memory_check_object_exhaustion(void);
-
-/* Check that two live objects are aligned and hold independent patterns. */
-int memory_check_objects(void);
-/* Check that the first two allocated pool pages hold independent bytes. */
-int memory_check_page_writes(void);
-
-struct memory_inventory
-{
-    uint64_t usable_bytes;
-    uint64_t candidate_pages;
-};
-
-/* Count usable bytes and whole candidate pages in the boot map. */
-int memory_count_inventory(struct memory_inventory *result);
-
 #endif
 
 #endif

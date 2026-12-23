@@ -4,12 +4,10 @@
 
 enum
 {
-    MEMORY_PAGE_SIZE = 4096,
     OBJECT_SLOT_BYTES = 32,
     OBJECT_ALIGNMENT = 16,
     OBJECT_SLOTS_PER_PAGE = MEMORY_PAGE_SIZE / OBJECT_SLOT_BYTES,
     OBJECT_BITMAP_BYTES = (OBJECT_SLOTS_PER_PAGE + 7) / 8,
-    MEMORY_POOL_PAGES = 8,
     MEMORY_POOL_BYTES = MEMORY_POOL_PAGES * MEMORY_PAGE_SIZE,
     KERNEL_STACK_SIZE = 64 * 1024
 };
@@ -354,84 +352,6 @@ int memory_release_page(uint64_t address)
     page_pool.allocated &= (uint8_t)~mask;
     return 1;
 }
-
-#ifdef OPUS_TEST_MEMMAP
-/* Check that the first two allocated pool pages hold independent bytes. */
-int memory_check_page_writes(void)
-{
-    const struct limine_hhdm_response *map = hhdm_request.response;
-
-    if (map == 0 || page_pool.base == 0 ||
-        (page_pool.allocated & 0x03u) != 0x03u)
-    {
-        return 0;
-    }
-
-    uint64_t second_phys = page_pool.base + MEMORY_PAGE_SIZE;
-    volatile uint8_t *first =
-        (volatile uint8_t *)(uintptr_t)(map->offset + page_pool.base);
-    volatile uint8_t *second =
-        (volatile uint8_t *)(uintptr_t)(map->offset + second_phys);
-
-    uint8_t saved_first = *first;
-    uint8_t saved_second = *second;
-
-    *first = 0x5a;
-    *second = 0xa5;
-
-    uint8_t observed_first = *first;
-    uint8_t observed_second = *second;
-
-    *first = saved_first;
-    *second = saved_second;
-
-    return observed_first == 0x5a && observed_second == 0xa5;
-}
-
-/* Count usable bytes and whole candidate pages in the boot map. */
-int memory_count_inventory(struct memory_inventory *result)
-{
-    struct memory_inventory totals = {0};
-    uint64_t count = memory_map_entry_count();
-
-    if (result == 0)
-    {
-        return 0;
-    }
-
-    for (uint64_t index = 0; index < count; ++index)
-    {
-        struct memory_range range;
-
-        if (!memory_read_range(index, &range))
-        {
-            return 0;
-        }
-
-        if (range.type != LIMINE_MEMMAP_USABLE)
-        {
-            continue;
-        }
-
-        if (range.base % MEMORY_PAGE_SIZE != 0 ||
-                range.length % MEMORY_PAGE_SIZE != 0)
-        {
-            return 0;
-        }
-
-        if (range.length > UINT64_MAX - totals.usable_bytes)
-        {
-            return 0;
-        }
-
-        totals.usable_bytes += range.length;
-        totals.candidate_pages += range.length / MEMORY_PAGE_SIZE;
-    }
-
-    *result = totals;
-    return 1;
-}
-#endif
 
 /* Return the page-rounded kernel image size in bytes. */
 uint64_t memory_kernel_bytes(void)

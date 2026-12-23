@@ -1,10 +1,15 @@
 #include "diagnostic_commands.h"
 #include "shell_commands.h"
+#ifdef OPUS_TEST_MEMMAP
 #include "memory.h"
+#include "memory_checks.h"
+#endif
 #if defined(OPUS_TEST_PF) || defined(OPUS_TEST_GP)
 #include "fault_triggers.h"
 #endif
-#include "x86_64/paging.h"
+#ifdef OPUS_TEST_PAGING
+#include "paging_checks.h"
+#endif
 
 /**
  * diagnostic_help() - List enabled shell experiments in their original order
@@ -26,73 +31,6 @@ void diagnostic_help(struct format_buffer *buffer)
     format_text(buffer, " ROOTENTRY MAPTEST PATTERN UNMAPTEST");
 #endif
 }
-
-#ifdef OPUS_TEST_PAGING
-/**
- * reply_to_root_entry() - Inspect the root entry for the test address
- *
- * @buffer: Empty reply buffer
- *
- * Return: Formatted entry or an error message.
- */
-static const char *reply_to_root_entry(struct format_buffer *buffer)
-{
-    uint64_t entry;
-
-    if (!paging_read_test_root_entry(&entry))
-    {
-        return "PML4 ENTRY UNAVAILABLE";
-    }
-
-    char *reply = buffer->next;
-    format_text(buffer, "PML4 ENTRY ");
-    format_decimal(buffer, entry);
-    return reply;
-}
-
-/**
- * reply_to_map_test() - Attach the test page
- *
- * @buffer: Empty reply buffer
- *
- * Return: Physical address report or a mapping failure.
- */
-static const char *reply_to_map_test(struct format_buffer *buffer)
-{
-    uint64_t data_phys = paging_map_test_page();
-
-    if (data_phys == 0)
-    {
-        return "MAPTEST FAILED";
-    }
-
-    char *reply = buffer->next;
-    format_text(buffer, "DATA FRAME PHYS ");
-    format_decimal(buffer, data_phys);
-    return reply;
-}
-
-/**
- * reply_to_unmap_test() - Detach the test page and release its frames
- *
- * Return: Description of the cleanup result.
- */
-static const char *reply_to_unmap_test(void)
-{
-    switch (paging_unmap_test_page())
-    {
-        case PAGING_UNMAP_OK:
-            return "TEST PAGE UNMAPPED AND FRAMES RELEASED";
-        case PAGING_UNMAP_INACTIVE:
-            return "NO TEST FRAMES HELD";
-        case PAGING_UNMAP_ROOT_CHANGED:
-            return "DETACH FAILED - FRAMES RETAINED";
-        case PAGING_UNMAP_RELEASE_FAILED:
-            return "FRAME RELEASE INCOMPLETE";
-    }
-    return "UNMAPTEST FAILED";
-}
-#endif
 
 #ifdef OPUS_TEST_MEMMAP
 /**
@@ -134,7 +72,7 @@ static void append_map_entry(struct format_buffer *buffer, uint64_t index)
  */
 static void reply_to_alloc(struct format_buffer *buffer)
 {
-    uint64_t address = memory_allocate_page();
+    uint64_t address = memory_checks_claim_page();
 
     if (address == 0)
     {
@@ -236,7 +174,7 @@ static void reply_to_number(struct format_buffer *buffer, const char args[],
         return;
     }
 
-    if (!memory_release_page(value))
+    if (!memory_checks_release_page(value))
     {
         format_text(buffer, "PAGE RELEASE REJECTED");
         return;
@@ -305,21 +243,19 @@ const char *diagnostic_command(const char *command,
 #ifdef OPUS_TEST_PAGING
     if (shell_command_equals(command, "ROOTENTRY"))
     {
-        return reply_to_root_entry(buffer);
+        return paging_checks_root_entry(buffer);
     }
     if (shell_command_equals(command, "MAPTEST"))
     {
-        return reply_to_map_test(buffer);
+        return paging_checks_map(buffer);
     }
     if (shell_command_equals(command, "PATTERN"))
     {
-        return paging_check_test_pattern()
-            ? "PATTERN VERIFIED"
-            : "PATTERN UNVERIFIED";
+        return paging_checks_pattern();
     }
     if (shell_command_equals(command, "UNMAPTEST"))
     {
-        return reply_to_unmap_test();
+        return paging_checks_unmap();
     }
 #endif
 #ifdef OPUS_TEST_PF

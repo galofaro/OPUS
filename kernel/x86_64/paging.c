@@ -36,8 +36,14 @@ static uint64_t *temporary_root_slot(void)
 }
 
 #ifdef OPUS_TEST_PAGING
-/* Read the active PML4 entry for the F3a test address. */
-int paging_read_test_root_entry(uint64_t *result)
+/**
+ * paging_read_root_entry() - Inspect the temporary PML4 slot
+ *
+ * @result: Destination for the entry value
+ *
+ * Return: One on success, zero if the slot or destination is unavailable.
+ */
+int paging_read_root_entry(uint64_t *result)
 {
     if (result == 0)
     {
@@ -152,6 +158,20 @@ static int attach_pdpt(uint64_t pdpt_phys)
     return 1;
 }
 
+/**
+ * owns_root_entry() - Compare the installed entry with our table
+ *
+ * @entry:     Current PML4 entry
+ * @pdpt_phys: Physical address of the table we attached
+ *
+ * Return: One for a match, ignoring the accessed bit set by a page walk.
+ */
+static int owns_root_entry(uint64_t entry, uint64_t pdpt_phys)
+{
+    const uint64_t accessed = UINT64_C(1) << 5;
+    return (entry & ~accessed) == (pdpt_phys | table_flags);
+}
+
 /* Clear only our root entry, then invalidate the temporary address. */
 static int detach_pdpt(uint64_t pdpt_phys)
 {
@@ -161,11 +181,8 @@ static int detach_pdpt(uint64_t pdpt_phys)
         return 0;
     }
 
-    /* A page walk can set the accessed bit in the PML4 entry we installed. */
-    const uint64_t accessed = UINT64_C(1) << 5;
-    const uint64_t owned_entry = pdpt_phys | table_flags;
     uint64_t expected = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
-    if ((expected & ~accessed) != owned_entry)
+    if (!owns_root_entry(expected, pdpt_phys))
     {
         return 0;
     }
@@ -180,8 +197,8 @@ static int detach_pdpt(uint64_t pdpt_phys)
     return 1;
 }
 
-/* Share one temporary slot between early device setup and F3a.
- * Only the test mapping owns its leaf page. */
+/* Share one temporary slot between early device setup and scratch mappings.
+ * Only the scratch mapping owns its leaf page. */
 static int prepare_tables(uint64_t *frames, unsigned *held, uint64_t offset,
                           uint64_t device)
 {
@@ -231,23 +248,27 @@ int paging_visit_device(uint64_t physical, int (*visit)(uintptr_t))
 }
 
 #ifdef OPUS_TEST_PAGING
-/* Keep ownership of the frames across shell commands. */
-static uint64_t test_frames[FRAME_COUNT];
-static unsigned held_test_frames;
-static int test_page_attached;
+/* Keep ownership of the frames until the scratch mapping is released. */
+static uint64_t scratch_frames[FRAME_COUNT];
+static unsigned scratch_count;
+static int scratch_attached;
 
-/* Map the test page and return its physical address, or zero on failure. */
-uint64_t paging_map_test_page(void)
+/**
+ * paging_map_scratch_page() - Attach a scratch page to the temporary slot
+ *
+ * Return: Physical data frame address, or zero on failure.
+ */
+uint64_t paging_map_scratch_page(void)
 {
     uint64_t root_entry;
     uint64_t direct_map_offset;
 
-    if (held_test_frames != 0)
+    if (scratch_count != 0)
     {
         return 0;
     }
 
-    if (!paging_read_test_root_entry(&root_entry) || root_entry != 0)
+    if (!paging_read_root_entry(&root_entry) || root_entry != 0)
     {
         return 0;
     }
@@ -257,58 +278,57 @@ uint64_t paging_map_test_page(void)
         return 0;
     }
 
-    if (!prepare_tables(test_frames, &held_test_frames, direct_map_offset, 0))
+    if (!prepare_tables(scratch_frames, &scratch_count, direct_map_offset, 0))
     {
         return 0;
     }
 
-    if (!attach_pdpt(test_frames[PDPT_FRAME]))
+    if (!attach_pdpt(scratch_frames[PDPT_FRAME]))
     {
-        held_test_frames = release_frames(test_frames, held_test_frames);
+        scratch_count = release_frames(scratch_frames, scratch_count);
         return 0;
     }
 
-    test_page_attached = 1;
-    return test_frames[DATA_FRAME];
+    scratch_attached = 1;
+    return scratch_frames[DATA_FRAME];
 }
 
-/* Write and read back two patterns through the attached test page. */
-int paging_check_test_pattern(void)
+/**
+ * paging_scratch_address() - Locate the attached scratch page
+ *
+ * Return: Virtual address while our root entry is installed, zero otherwise.
+ */
+uintptr_t paging_scratch_address(void)
 {
-    if (!test_page_attached)
+    uint64_t entry;
+    if (!scratch_attached || !paging_read_root_entry(&entry) ||
+        !owns_root_entry(entry, scratch_frames[PDPT_FRAME]))
     {
         return 0;
     }
-
-    volatile uint64_t *word = (volatile uint64_t *)(uintptr_t)temporary_address;
-    const uint64_t pattern = UINT64_C(0x1122334455667788);
-
-    *word = ~pattern;
-    if (*word != ~pattern)
-    {
-        return 0;
-    }
-
-    *word = pattern;
-    return *word == pattern;
+    return temporary_address;
 }
 
-/* Detach the test mapping and return its frames to the physical pool. */
-enum paging_unmap_result paging_unmap_test_page(void)
+/**
+ * paging_unmap_scratch_page() - Detach before returning the frames
+ *
+ * Return: Cleanup status. Retain any unreleased frames for a retry.
+ */
+enum paging_unmap_result paging_unmap_scratch_page(void)
 {
-    if (held_test_frames == 0)
+    if (scratch_count == 0)
     {
         return PAGING_UNMAP_INACTIVE;
     }
 
-    if (test_page_attached && !detach_pdpt(test_frames[PDPT_FRAME]))
+    if (scratch_attached && !detach_pdpt(scratch_frames[PDPT_FRAME]))
     {
         return PAGING_UNMAP_ROOT_CHANGED;
     }
 
-    test_page_attached = 0;
-    held_test_frames = release_frames(test_frames, held_test_frames);
-    if (held_test_frames != 0)
+    scratch_attached = 0;
+    scratch_count = release_frames(scratch_frames, scratch_count);
+    if (scratch_count != 0)
     {
         return PAGING_UNMAP_RELEASE_FAILED;
     }

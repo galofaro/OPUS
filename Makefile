@@ -227,11 +227,24 @@ $(BUILD)/fault_triggers.o: tests/x86_64/fault_triggers.c \
 endif
 
 ifeq ($(OPUS_TEST_PAGING), 1)
-CFLAGS += -DOPUS_TEST_PAGING
+$(BUILD)/paging.o $(BUILD)/paging_checks.o $(BUILD)/diagnostic_commands.o: \
+    CFLAGS += -DOPUS_TEST_PAGING
+OBJECTS += $(BUILD)/paging_checks.o
+$(BUILD)/diagnostic_commands.o: CFLAGS += -Itests/x86_64
+$(BUILD)/diagnostic_commands.o: tests/x86_64/paging_checks.h
+$(BUILD)/paging_checks.o: tests/x86_64/paging_checks.c \
+        tests/x86_64/paging_checks.h kernel/x86_64/paging.h kernel/format.h \
+        Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
 endif
 ifeq ($(OPUS_TEST_MEMMAP), 1)
 CFLAGS += -DOPUS_TEST_MEMMAP
 OBJECTS += $(BUILD)/memory_checks.o
+$(BUILD)/diagnostic_commands.o: CFLAGS += -Itests
+$(BUILD)/diagnostic_commands.o: tests/memory_checks.h kernel/memory.h
+$(BUILD)/memory_checks.o: tests/memory_checks.c tests/memory_checks.h \
+        kernel/memory.h vendor/limine-12.11.2/include/limine.h Makefile | $(BUILD)
+	$(CC) $(CFLAGS) -c $< -o "$@"
 endif
 
 ifneq ($(filter 1,$(OPUS_TEST_MEMMAP) $(OPUS_TEST_PAGING) \
@@ -241,8 +254,7 @@ $(BUILD)/shell_commands.o: CFLAGS += -DOPUS_DIAGNOSTIC_COMMANDS -Itests/shell
 $(BUILD)/shell_commands.o: tests/shell/diagnostic_commands.h
 $(BUILD)/diagnostic_commands.o: tests/shell/diagnostic_commands.c \
         tests/shell/diagnostic_commands.h kernel/shell_commands.h \
-        kernel/format.h kernel/memory.h \
-        kernel/x86_64/paging.h Makefile | $(BUILD)
+        kernel/format.h Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 endif
 
@@ -289,10 +301,6 @@ $(BUILD)/shell_commands.o: kernel/shell_commands.c kernel/shell_commands.h \
 
 $(BUILD)/memory.o: kernel/memory.c kernel/memory.h \
 	vendor/limine-12.11.2/include/limine.h Makefile | $(BUILD)
-	$(CC) $(CFLAGS) -c $< -o "$@"
-
-$(BUILD)/memory_checks.o: kernel/memory_checks.c kernel/memory.h \
-	Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o "$@"
 
 $(BUILD)/paging.o: kernel/x86_64/paging.c kernel/x86_64/paging.h \

@@ -7,14 +7,14 @@
 int paging_visit_device(uint64_t physical, int (*visit)(uintptr_t));
 
 #ifdef OPUS_TEST_PAGING
-/* Read the active PML4 entry for the F3a test address */
-int paging_read_test_root_entry(uint64_t *result);
+/* Read the active PML4 entry for the temporary address */
+int paging_read_root_entry(uint64_t *result);
 
-/* Map the test page and return its physical address, or zero on failure. */
-uint64_t paging_map_test_page(void);
+/* Map the scratch page and return its physical address, or zero on failure. */
+uint64_t paging_map_scratch_page(void);
 
-/* Write and read back two patterns through the attached test page. */
-int paging_check_test_pattern(void);
+/* Return the virtual address of the attached scratch page or zero. */
+uintptr_t paging_scratch_address(void);
 
 enum paging_unmap_result
 {
@@ -24,8 +24,8 @@ enum paging_unmap_result
     PAGING_UNMAP_RELEASE_FAILED
 };
 
-/* Detach the test mapping and return its frames to the physical pool. */
-enum paging_unmap_result paging_unmap_test_page(void);
+/* Detach the scratch mapping and return its frames to the physical pool. */
+enum paging_unmap_result paging_unmap_scratch_page(void);
 #endif
 
 #endif
